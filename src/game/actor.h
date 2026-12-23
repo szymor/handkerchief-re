@@ -4,7 +4,7 @@
 #include <functional>
 #include <map>
 #include <optional>
-
+#include <vector>
 
 #include "game/input.h"
 #include "game/rock.h"
@@ -32,6 +32,7 @@ struct Body {
 
 // The part of a character's definition that movement needs (for example 0x480510).
 struct ActorDef {
+    uint32_t va = 0;
     Body box;
     int walk_speed = 0, jump_speed = 0, headroom = 0, step = 0, climb = 0;  // +0x24 to +0x34, 1/65536 pixels; `climb` in pixels
     int health = 0;           // +0xb4
@@ -47,7 +48,10 @@ struct ActorDef {
     uint32_t moves[3] = {};   // +0xc8: animation sets for the same three
     uint32_t drops = 0;       // +0xdc: item left behind, address; 0: none
     int drops_money = 0;      // +0xe0: how many coins; negative: bags
-    uint32_t status_tile = 0; // +0xe8: its picture in the HUD
+    uint32_t face_tile = 0, status_tile = 0;  // +0xe4, +0xe8: its pictures in the HUD
+    int trail = 0;            // +0x10: steps remembered for a follower
+    int lag[3] = {};          // +0x14: steps a follower stays behind: on land, in water, on a ladder
+    int least_lag = 0;        // +0x20: and while the leader stands
 };
 
 // Bits of ActorDef::flags as movement uses them.
@@ -120,6 +124,7 @@ public:
     bool finished(const Motions& m) const;                        // 0x415981
     uint32_t advance(const Motions& m, uint32_t shown);           // 0x4158b6
     uint32_t hold(const Motions& m, uint32_t shown);              // 0x415826
+    void after_end(const Motions& m);                             // 0x4157b6, -1
 
 private:
     void load(const Motions& m);
@@ -149,6 +154,14 @@ struct Launch {
 
 struct Weapon;
 
+// Where a character was; its follower goes there (0x417e46).
+struct Footstep {
+    int x = 0, y = 0;
+    bool jumped = false;
+    int pose = 0;
+    bool right = false;
+};
+
 // What a pond does to those in it (0x47c658 list).
 struct Pond {
     uint32_t flags = 0;             // +0: 1 cold, 2 hot, 4 poisonous
@@ -160,16 +173,21 @@ public:
     Actor(const Motions& motions, uint32_t definition, int x, int y);
 
     void set_definition(uint32_t va);
-    void begin_tick();  // the start of 0x418e47
-    // One tick of 0x419c4f for a character without a leader. `decide` gets the
-    // floor underfoot and what is known of this tick's result, and returns the
-    // actions. Returns true if the character stayed where it was.
+    void begin_tick(const Actor* leader = nullptr);  // the start of 0x418e47
+    // One tick of 0x419c4f. `decide` gets the floor underfoot and what is known of
+    // this tick's result, and returns the actions. With a leader, the character goes
+    // where the leader's trail says instead. Returns true if it stayed where it was.
     using Decide = std::function<uint32_t(uint8_t floor, uint32_t now)>;
     // `use` tries the doors and other things the character stands at. If it went
     // through one, `use` has moved it and returns the ground it is on now.
     using Use = std::function<const Rock*()>;
-    bool move(const Rock& rock, const Decide& decide, const Use& use = {});
-    void place(int x, int y);  // 0x41d14e: puts the character there, standing
+    bool move(const Rock& rock, const Decide& decide, const Use& use = {}, const Actor* leader = nullptr);
+    void leave_trail(bool still);  // in 0x418e47, after moving
+    void reset_trail();            // 0x41d290: as if it had always been here
+    void place(int x, int y);      // 0x41d14e: puts the character there, standing
+    void turn_coat();              // 0x419acf: forget what it was doing
+    void charge_bomb();            // in 0x42eb46: health goes into the bomb while the button is held
+    void drop_charge();            // 0x42ed5b
     // The end of 0x418e47: poison, cold and heat, and the pond it was in if any.
     // Not included: harm from rain.
     void end_tick(const Pond* pond = nullptr);
@@ -178,6 +196,7 @@ public:
     // Takes a hit from the given side; returns bits as 0x41cc9b does.
     enum Hit : uint32_t { kNoEffect = 1, kStopped = 2, kKilled = 4, kArmour = 8, kUseless = 0x52 };
     uint32_t take_hit(uint32_t kind, int damage, bool from_left);
+    Actor* bearer = nullptr;  // the last follower takes the damage (0x41cbcf)
     void change_health(int by);  // 0x41cf3b
     // Enemies hurt whoever they touch, every tick (in 0x418e47). True if it did.
     bool press(Actor& target) const;
@@ -205,13 +224,24 @@ public:
     uint32_t tile_base = 0;       // +0x40
     const Weapon* weapon = nullptr;
     const Weapon* bombs = nullptr;
-    bool shoots_crouched = false;  // CABomber: uses the pistol only when crouching
     int reach = 0x50;              // message 0x11: preferred distance to a target
     std::optional<Launch> launched, thrown;  // shots fired this tick
+    const Weapon* thrown_with = nullptr;
+    int *rounds = nullptr, *bomb_rounds = nullptr;  // ammunition; null: no limit
+    // The leader's own bombs turn enemies. The second needs a full charge.
+    const Weapon* turning_bombs[2] = {};
+    int charge = 0;                        // +0x11c, 1/65536 health
+    uint32_t history[8] = {};              // +0xbc: 1 shot, 2 threw, 4 crouched
+    int history_at = 0;                    // +0xb8
+    std::vector<Footstep> trail;           // +0xdc, a ring
+    int trail_lag = 0, trail_write = 0, trail_read = 0, trail_back = 0, trail_hold = 0;  // +0xe0
+    const Footstep& footstep() const { return trail[size_t(trail_read)]; }
     const ActorDef& def() const { return def_; }
 
 private:
-    const Weapon* gun() const;
+    const Weapon* grenades() const;
+    bool spend_charge(bool now);
+    void hurt(int amount, uint32_t side);
     bool shoot(int dx);  // 0x41db15; true while the shooting pose shows
     bool throw_bomb(int dx);  // 0x41e329
     void lose(int amount);

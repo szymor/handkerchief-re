@@ -50,6 +50,10 @@ void Mixer::apply(const std::vector<SoundEvent>& events)
             for (Voice& v : voices_)
                 if (is_it(v)) v.fade = e.step;
             break;
+        case SoundEvent::Pitch:
+            for (Voice& v : voices_)
+                if (is_it(v)) v.speed = e.pitch / 4096.0;
+            break;
         }
     }
 }

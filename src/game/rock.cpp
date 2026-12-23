@@ -30,6 +30,13 @@ void Rock::clear(const Rect& r, uint8_t bits)
     each(r, [bits](uint8_t& c) { c = uint8_t(c & ~bits); });
 }
 
+void Rock::remove(const Grid& piece, int x, int y)
+{
+    each({x, y, x + int(piece.width) * 4, y + int(piece.height) * 4}, [](uint8_t& c) {
+        if (c & kBodyOutline) c = 0;
+    });
+}
+
 void Rock::stamp(const Grid& piece, int x, int y, uint8_t keep)
 {
     const int left = x >> 2, top = y >> 2, w = int(piece.width);

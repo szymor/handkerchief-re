@@ -6,10 +6,11 @@
 //   HDK_SCRIPT  text file, "tick hexmask" per line: held action bits from then on
 //   HDK_LOG     output, one Record per tick; HDK_LOG.obj gets the world, the
 //               enemies (each followed by its controller), the projectiles, the
-//               dropped items and the level's name
+//               dropped items, the player's followers and the level's name
 //   HDK_TICKS   stop after this many ticks
 //   HDK_SAFE    if set, the player cannot die (the original's own -u switch)
 //   HDK_PLACE   "tick x y": moves the player there after that tick
+//   HDK_PLACE2  the same for a second time, with the followers behind the player
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,10 +27,11 @@ struct Record {
 };
 
 struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
-    int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile, 3: item, 4: level name
+    int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile, 3: item, 4: level name,
+                                 // 5: follower (list: its place in the row), 6: waiting to join
     unsigned at;
 };
-enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78 };
+enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78, kFollowerSize = 0x130 };
 
 static struct { int tick; unsigned mask; } script[4096];
 static int script_len, ticks_wanted = 250, tick;
@@ -51,8 +53,10 @@ static void put_list(int kind, int number, const int* list)
     for (int i = 0; list && i < list[2]; ++i) {
         const int* o = ((const int**)list[1])[i];
         if (!o) continue;
-        if (kind == 1)
-            put(1, number, o, kEnemySize, (void*)o[0x7c / 4], kControlSize);
+        if (kind == 1 || kind == 6)
+            put(kind, number, o, kEnemySize, (void*)o[0x7c / 4], kControlSize);
+        else if (kind == 5)
+            put(kind, i, o, kFollowerSize, 0, 0);
         else
             put(kind, number, o, kind == 3 ? kItemSize : kShotSize, 0, 0);
     }
@@ -102,6 +106,15 @@ static void* __attribute__((fastcall)) poll(unsigned* self, int edx, int config)
 
 static void __attribute__((fastcall)) (*original_update)(int*, int, int);
 
+// Moves a character, and the steps its followers will take.
+static void shift(int* who, int dx, int dy, int trail)
+{
+    who[6] += dx, who[12] += dx, who[14] += dx;
+    who[7] += dy, who[13] += dy, who[15] += dy;
+    int* step = (int*)who[0xdc / 4];
+    for (int i = 0; trail && step && i < 10; ++i, step += 5) step[0] += dx, step[1] += dy;
+}
+
 static void __attribute__((fastcall)) update(int* world, int edx, int arg)
 {
     if (getenv("HDK_SAFE")) *(int*)0x4ac84c = *(int*)0x47bcd8 = 1;
@@ -119,12 +132,12 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
         for (int i = 0; f && i < 20; ++i) fprintf(f, "%d ", view[i]);
         if (f) fclose(f);
     }
-    int when, x, y;
-    const char* place = getenv("HDK_PLACE");
-    if (player && place && sscanf(place, "%d %d %d", &when, &x, &y) == 3 && when == tick) {
+    for (int second = 0; player && second < 2; ++second) {
+        int when, x, y;
+        const char* place = getenv(second ? "HDK_PLACE2" : "HDK_PLACE");
+        if (!place || sscanf(place, "%d %d %d", &when, &x, &y) != 3 || when != tick) continue;
         const int dx = x - player[6], dy = y - player[7];
-        player[6] += dx, player[12] += dx, player[14] += dx;
-        player[7] += dy, player[13] += dy, player[15] += dy;
+        for (int i = second ? player[2] : 0; i >= 0; --i) shift(i ? ((int**)player[1])[i - 1] : player, dx, dy, second);
         player[0xa8 / 4] = 0;
     }
     if (player) memcpy(r.actor, player, kActorSize);
@@ -139,6 +152,9 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     const int* shots = (const int*)stage[0x50 / 4];
     for (int i = 0; i < shots[2]; ++i) put_list(2, i, ((const int**)shots[1])[i]);
     put_list(3, 0, (const int*)stage[0x4c / 4]);
+    if (player) put_list(5, 0, player);
+    put_list(6, 0, (const int*)stage[0x58 / 4]);
+    put_list(6, 1, (const int*)stage[0x5c / 4]);
     char level[16] = {0};
     strncpy(level, (const char*)stage[0x74 / 4], sizeof level - 1);
     put(4, 0, level, sizeof level, 0, 0);

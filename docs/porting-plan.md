@@ -95,13 +95,13 @@ console the user must be allowed to read `/dev/input` (group `input`).
 ### 4. One playable level (`a0`)
 This is the main risk check: can we match the original's movement and enemies?
 - [x] Player movement, jumping, climbing, swimming and terrain collision
-- [ ] Weapons, projectiles, damage and effects (pistols, grenades,
-  explosions and ponds done; missing: weapon changes, the player's own grenades,
-  harm from rain)
+- [ ] Weapons, projectiles, damage and effects (only harm from rain is missing)
+- [x] Ghosts and the squad: followers, bombs that turn enemies, borrowed weapons
 - [x] One enemy type with its behaviour (pistol soldier; also the gunner and the bomber)
 - [ ] Title screen squad in place of the stand-in
 - [x] Camera
-- [x] HUD, items, level exit (rows for followers come with the squad)
+- [x] HUD, items, level exit
+- [ ] Speech balloons, the pause key and special pieces (item kind 6)
 - [ ] Opening scene of a new game
 - [x] Compare player and camera positions tick by tick with the original
 - [x] The same comparison for enemies and projectiles (those ported so far)
@@ -111,10 +111,10 @@ player positions as the original, or each difference is explained.
 
 So far New Game opens `a0` with the player, the pistol soldiers, the gunner
 and the bombers. The dead leave coins, doors and exits work, and levels keep their
-state when left. After the player's death the game goes back to the logos. The boss
-and the ghosts are missing; the ghost that comes with `Master0` is one of them. Other
+state when left. `Master0` calls the ghosts, and up to five followers join the player.
+After the player's death the game goes back to the logos. The boss is missing. Other
 levels can be entered but most of their enemies and machines do not exist yet.
-Following a leader and vehicles are missing from `Actor::move`.
+Vehicles are missing from `Actor::move`.
 
 ### 5. Full single-player game
 - [ ] Remaining enemies, vehicles and bosses

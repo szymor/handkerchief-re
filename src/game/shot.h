@@ -11,6 +11,7 @@ struct Weapon {  // for example 0x481498, the pistol
     int cooldown = 0, fire_at = 0, keep = 0;  // +0x10: ticks per shot, tick it fires, shortest hold
     int w = 0, h = 0;          // +0x14
     uint32_t flash[2] = {};    // +0x18: muzzle effect, left and right
+    uint32_t tail = 0;         // +0x20: left behind at every step
     uint32_t wall_effect = 0;  // +0x2c
     uint32_t smoke = 0;        // +0x44: left behind where it ends
     uint32_t hit_effect[2] = {}, armour_effect[2] = {};  // +0x34, +0x3c

@@ -82,18 +82,24 @@ uint32_t Motions::sequence(uint32_t set, int pose, int variant, int slope, bool 
 {
     if (!set) return 0;
     // The set's class decides which properties choose the sequence.
-    constexpr uint32_t kByPose = 0x472600, kBySlope = 0x47260c;
+    constexpr uint32_t kByPose = 0x472600, kPlain = 0x472604, kMoving = 0x472608, kBySlope = 0x47260c, kByAll = 0x472610;
     const auto [cls, table] = sets_.at(set);
     const auto entry = [this](uint32_t t, int i) { return exe_.u32(t + uint32_t(i) * 4); };
-    if (cls == kBySlope) return entry(entry(table, slope), right);
-    if (cls != kByPose) return 0;
-    return entry(entry(entry(table, pose), pose == kCrouched ? slope : variant), right);
+    switch (cls) {
+    case kByPose: return entry(entry(entry(table, pose), pose == kCrouched ? slope : variant), right);
+    case kPlain: return entry(entry(table, pose), right);
+    case kMoving: return entry(table, pose != 0);
+    case kBySlope: return entry(entry(table, slope), right);
+    case kByAll: return entry(entry(entry(table, pose), variant) + uint32_t(slope) * 8, right);
+    default: return 0;
+    }
 }
 
 ActorDef Motions::actor(uint32_t va) const
 {
     const auto i32 = [&](uint32_t offset) { return int(exe_.u32(va + offset)); };
     ActorDef d;
+    d.va = va;
     d.box.left = i32(0);
     d.box.top = i32(4);
     d.box.w = i32(8) - i32(0);
@@ -112,7 +118,11 @@ ActorDef Motions::actor(uint32_t va) const
     d.side_arm = exe_.u32(va + 0xd8);
     d.drops = exe_.u32(va + 0xdc);
     d.drops_money = i32(0xe0);
+    d.face_tile = exe_.u32(va + 0xe4);
     d.status_tile = exe_.u32(va + 0xe8);
+    d.trail = i32(0x10);
+    for (uint32_t i = 0; i < 3; ++i) d.lag[i] = i32(0x14 + i * 4);
+    d.least_lag = i32(0x20);
     d.throw_x = i32(0xac);
     d.throw_y = i32(0xb0);
     for (uint32_t i = 0; i < 24; ++i) d.muzzle[i / 2][i % 2] = i32(0x4c + i * 4);
@@ -169,6 +179,13 @@ uint32_t Animation::advance(const Motions& m, uint32_t shown)
     return s.frame;
 }
 
+void Animation::after_end(const Motions& m)
+{
+    for (index = 0; m.step(sequence, index).frame; ++index) {}
+    ++index;
+    load(m);
+}
+
 uint32_t Animation::hold(const Motions& m, uint32_t shown)
 {
     if (!sequence) return shown;
@@ -205,6 +222,17 @@ Actor::Actor(const Motions& motions, uint32_t definition, int x, int y) : motion
     anim.set = def_.moves[0];
     anim.select(motions_, right, false);
     frame = anim.hold(motions_, 0);
+    // As if it had been standing here for a while.
+    trail_lag = def_.lag[0];
+    trail_write = std::max(trail_lag - 1, 0);
+    trail_read = trail_back = trail_hold = def_.least_lag;
+    trail.resize(size_t(def_.trail));
+    reset_trail();
+}
+
+void Actor::reset_trail()
+{
+    for (Footstep& s : trail) s = {body.x, body.y, bool(result & kJumped), anim.pose, right};
 }
 
 void Actor::set_definition(uint32_t va) { def_ = motions_.actor(va); }
@@ -215,25 +243,119 @@ void Actor::place(int x, int y)
     body.y = y;
     fall_speed = fraction_x = fraction_y = 0;
     state = Move::Stand;
+    std::fill(std::begin(history), std::end(history), 0u);
+    history_at = 0;
+    reset_trail();
     result = effects = 0;
     shoot_ticks = throw_ticks = stunned = 0;
+    anim.pose = anim.variant = anim.slope = 0;
     anim.set = def_.moves[0];
-    anim.select(motions_, right, false);
+    anim.select(motions_, right, true);
     frame = anim.hold(motions_, frame);
 }
 
-void Actor::begin_tick()
+void Actor::turn_coat()
+{
+    status &= ~0x146cu;
+    cold = poison = 0;
+    shoot_ticks = throw_ticks = stunned = 0;
+    fall_speed = fraction_x = fraction_y = 0;
+    std::fill(std::begin(history), std::end(history), 0u);
+    history_at = 0;
+    state = Move::Dead;
+    floor_before = floor;
+    floor_y = body.y;
+    hit = effects = 0;
+}
+
+void Actor::leave_trail(bool still)
+{
+    if (trail.empty()) return;
+    const int size = int(trail.size());
+    const auto advance = [size](int& at) { at = (at + 1) % size; };
+    const int want = effects & 0x40 ? size : result & kAtLadder ? def_.lag[2] : result & kInWater ? def_.lag[1] : def_.lag[0];
+    if (int(state) > 9 || (hit & 0x40)) trail_hold = trail_lag;
+    if (def_.least_lag < trail_hold) {
+        still = false;
+        --trail_hold;
+    }
+    if (!still) {
+        if (trail_back)
+            --trail_back;
+        else if (trail_lag < want)
+            ++trail_lag;
+        else
+            advance(trail_read);
+        trail[size_t(trail_write)] = {body.x, body.y, bool(result & kJumped), anim.pose, right};
+        advance(trail_write);
+    } else if (trail_back < trail_hold) {
+        advance(trail_read);
+        ++trail_back;
+    } else if (want < trail_lag) {
+        advance(trail_read);
+        --trail_lag;
+    }
+}
+
+void Actor::drop_charge()
+{
+    change_health(charge);
+    charge = 0;
+    status &= ~kThrowReady;
+}
+
+void Actor::charge_bomb()
+{
+    constexpr int kEnough = 0x140000, kPerTick = 0x20000;
+    if (!(status & kThrowReady)) return;
+    if (charge + health <= kEnough) {
+        result |= kNoThrowing;
+    } else if (charge < kEnough && health > kPerTick) {
+        change_health(-kPerTick);
+        charge += kPerTick;
+    }
+    if (charge && (result & kNoThrowing)) drop_charge();
+}
+
+// Message 10 (0x42ee30): is there enough charge? `now` uses it up.
+bool Actor::spend_charge(bool now)
+{
+    constexpr int kEnough = 0x140000;
+    if (charge) {
+        if (now ? charge >= kEnough || health > kEnough - charge : charge + health >= kEnough) {
+            if (now) {
+                if (charge < kEnough) change_health(charge - kEnough);
+                charge = 0;
+            }
+            return true;
+        }
+        change_health(charge);
+        charge = 0;
+    }
+    status &= ~kThrowHeld;
+    return false;
+}
+
+void Actor::begin_tick(const Actor* leader)
 {
     // Being untouchable wears off in two ticks.
     status = (status & ~kUntouchable) | (status >> 1 & 0x4000);
-    intent = effects = 0;
+    intent = 0;
+    effects = leader ? leader->effects : 0;
     launched.reset();
     thrown.reset();
 }
 
 void Actor::lose(int amount)  // 0x41cfaa
 {
-    if (!(effects & 1)) change_health(-amount);
+    if (!(effects & 1) && !(status & kUntouchable)) hurt(amount, 0);
+}
+
+void Actor::hurt(int amount, uint32_t side)  // 0x41cfaa
+{
+    hit |= side;
+    if (bearer) bearer->hit |= side;
+    (bearer ? *bearer : *this).change_health(-amount);
 }
 
 void Actor::end_tick(const Pond* pond)
@@ -248,7 +370,11 @@ void Actor::end_tick(const Pond* pond)
             poison = fade(poison);
             if (loss && !vehicle) lose(loss);
         } else {
-            if (!vehicle) lose(-(result & 0x4000 ? pond->harm_afloat : pond->harm));
+            // It hurts a group only once; followers get this mark from their leader.
+            if (!vehicle && !(effects & 0x20000)) {
+                lose(-(result & 0x4000 ? pond->harm_afloat : pond->harm));
+                effects |= 0x20000;
+            }
             if (pond->flags & 3) {
                 poison = 0;
                 cold = shift(cold, pond->flags & 1 ? -4 : 4);
@@ -281,8 +407,7 @@ void Actor::change_health(int by)
     if (by < 0 || health < max_health) health = std::clamp(health + by, 0, std::max(health, max_health));
 }
 
-// 0x41cc9b and 0x41cfaa. Not included: passing damage to followers, and rain
-// washing off poison, acid, cold and heat.
+// 0x41cc9b. Not included: rain washing off poison, acid, cold and heat.
 uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left)
 {
     uint32_t out = def_.armour;
@@ -313,9 +438,8 @@ uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left)
         affect(cold, poison, 10, 0x8000);
     if (vehicle) cold = poison = 0;
     if (damage && !(effects & 1)) {
-        hit |= from_left ? 0x10 : 0x20;
-        change_health(-damage);
-        if (!health) out |= kKilled;
+        hurt(damage, from_left ? 0x10 : 0x20);
+        if (!(bearer ? *bearer : *this).health) out |= kKilled;
     }
     return out;
 }
@@ -327,13 +451,24 @@ bool Actor::press(Actor& target) const
 }
 
 // `result` is still last tick's here and below, as in the original.
-const Weapon* Actor::gun() const { return shoots_crouched && !(result & kCrouching) ? nullptr : weapon; }
+const Weapon* Actor::grenades() const  // 0x42edf8
+{
+    if (status & (kThrowReady | kThrowHeld)) return turning_bombs[charge >= 0x140000];
+    return bombs;
+}
 
 bool Actor::throw_bomb(int dx)
 {
-    if (!bombs) return throw_ticks = 0, false;
-    throw_ticks = uint8_t(throw_ticks ? throw_ticks - 1 : bombs->cooldown);
-    if (throw_ticks != bombs->fire_at) return true;
+    const Weapon* w = grenades();
+    const bool charged = status & (kThrowReady | kThrowHeld);
+    if (!w || (charged && !spend_charge(false))) return throw_ticks = 0, false;
+    throw_ticks = uint8_t(throw_ticks ? throw_ticks - 1 : w->cooldown);
+    if (throw_ticks != w->fire_at) return true;
+    if (charged)
+        spend_charge(true);
+    else if (bomb_rounds)
+        --*bomb_rounds;
+    thrown_with = w;
     Launch l;
     l.x = body.x + (right ? -def_.throw_x : def_.throw_x);
     l.y = body.y + def_.throw_y;
@@ -347,10 +482,11 @@ bool Actor::throw_bomb(int dx)
 
 bool Actor::shoot(int dx)
 {
-    const Weapon* w = gun();
+    const Weapon* w = weapon;
     if (!w) return shoot_ticks = 0, false;
     if (shoot_ticks == 0 || --shoot_ticks == 0) shoot_ticks = uint8_t(w->cooldown);
     if (shoot_ticks != w->fire_at) return true;
+    if (rounds && *rounds) --*rounds;
     int at = anim.slope;
     if (right)
         at = at + 6 < 12 ? at + 6 : at == 6 ? 6 : at - 6;
@@ -370,9 +506,9 @@ bool Actor::shoot(int dx)
     return true;
 }
 
-// 0x419c4f. Not included yet: following a leader, vehicles,
+// 0x419c4f. Not included yet: vehicles,
 // pushing them, splashes and bubbles.
-bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
+bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const Actor* leader)
 {
     std::reference_wrapper<const Rock> rock = start;  // another level's after an exit
     const uint32_t flags = def_.flags, before = result;
@@ -402,7 +538,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
     Move next = Move::Stand;
     bool face = right, turn_starts = false, hold_frame = false;
     int variant = 0, pose = kStanding, slope = 0, dx = 0, dy = 0;
-    uint32_t r = 0;
+    uint32_t r = 0, did = 0;  // `did` goes into the history
 
     if (!(hit & 0x30)) {
         tile_base = def_.look[0];
@@ -460,10 +596,13 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
         if (ladder >= 0) r |= kAtLadder;
     }
 
-    status |= kLeads;
-    if (!(status & 0x200)) status |= 0x100;
-    const uint32_t in = decide(floor, r);
-    if (health) {
+    uint32_t in = 0;
+    if (!leader) {
+        status |= kLeads;
+        if (!(status & 0x200)) status |= 0x100;
+        in = decide(floor, r);
+    }
+    if (health && !leader) {
         if (in & 0x220) {
             intent |= kWantShoot;
             effects |= 0x10;
@@ -492,10 +631,104 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
         }
     }
 
-    if (ladder >= 0) {
+    constexpr int kClimbSpeed = 0x40000;
+    if (leader) {
+        status &= ~kLeads;
+        const Footstep to = leader->footstep();
+        const uint32_t copy = leader->history[leader->history_at];
+        int rise = 0;
+        if (!(r & kNoControl)) {
+            constexpr int kLostX = 0x1e0, kLostY = 0xf0;  // too far behind
+            face = to.right;
+            dx = to.x - body.x;
+            rise = to.y - body.y;
+            if (std::abs(dx) > kLostX || std::abs(rise) > kLostY) health = 0;
+            dx = std::clamp(dx * 0x10000, -speed, speed);
+            rise *= 0x10000;
+            if (before & kBlocked) {
+                intent |= kWantJump;
+                next = Move::Jump;
+            }
+        }
+        if (copy & 3) intent |= 3;
+        if (ladder >= 0) {
+            face = ladder;
+            if (rise < -kClimbSpeed)
+                rise = -kClimbSpeed;
+            else if (speed < rise)
+                rise = kClimbSpeed;
+            if (to.jumped) {
+                next = Move::Jump;
+                if (dx) face = dx > 0;
+            } else if (!floor) {
+                next = !rise && !dx ? Move::Hang : Move::Climb;
+            } else if (before & kAtLadder) {
+                next = Move::Hang;
+            } else if (rise < 0) {
+                next = Move::Climb;
+            }
+            dy = rise;
+        }
+        if (next == Move::Stand) {
+            const bool crouch = (copy & 4) && (effects & 0x80) && (def_.traits & kCrouches);
+            const bool there = body.x == to.x && body.y == to.y;
+            const bool may_drop = floor == kThinDrop && (flags & kCanDrop);
+            dy = 0;
+            if (!water || !(flags & kCanSwim)) {
+                next = state;
+                if (!floor) {
+                    if (before & kAtLadder) next = Move::Stand;
+                } else if (crouch) {
+                    intent |= kWantCrouch;
+                    next = Move::Stand;
+                    dx = 0;
+                } else if (!there) {
+                    next = to.jumped && !(r & kNoControl) ? Move::Jump : Move::Walk;
+                    if (rise < -speed)
+                        dy = -speed;
+                    else if (may_drop)
+                        dy = rise < std::abs(to.x - body.x) * 0x20000 ? 0 : std::min(rise, speed);
+                    else
+                        dy = std::min(rise, 0);
+                }
+                if (!dx && next != Move::Jump && next != Move::Air) next = Move::Stand;
+            } else {
+                if (!(floor & kThinWater) || around.fit_down(kThinWater, rows) < 0) {
+                    floor = floor & ~kThinWater & 0xff;
+                    foot = foot & ~kThinWater & 0xff;
+                }
+                if (floor && crouch) {
+                    dx = 0;
+                    intent |= kWantCrouch;
+                    next = Move::Float;
+                } else if (there) {
+                    next = floor ? Move::Float : Move::Swim;
+                    if (!floor) dy = -speed;
+                } else {
+                    next = Move::Swim;
+                    if (rise < 0) {
+                        dy = -speed;
+                        if (dy < rise) {
+                            dy = 0;
+                            if (floor && !dx)
+                                next = Move::Float;
+                            else if (water & kWaist)
+                                dy = -speed;
+                        } else if (water & kWaist) {
+                            dy = speed * -2;
+                        }
+                    } else if (!rise) {
+                        if (!floor) dy = -speed;
+                    } else if (may_drop && speed < rise) {
+                        dy = speed;
+                    }
+                }
+            }
+            if (dx) face = dx > 0;
+        }
+    } else if (ladder >= 0) {
         face = ladder;
         const bool still = !dx && !dy;
-        constexpr int kClimbSpeed = 0x40000;
         if (!floor) {
             next = still ? Move::Hang : Move::Climb;
             if (dx && (intent & kWantJump) && ladder != (dx > 0)) {
@@ -514,7 +747,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
         }
     }
 
-    if (next == Move::Stand) {
+    if (!leader && next == Move::Stand) {
         const bool crouch = (in & kCrouch) && !dx && (def_.traits & kCrouches);
         const auto do_crouch = [&] {
             intent |= kWantCrouch;
@@ -753,6 +986,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
                 b.y = snapped(b.y, step, n);
                 next = Move::Stand;
                 if (intent & kWantCrouch) {
+                    did |= 4;
                     if (!(def_.traits & kCrouchThrows)) r |= kNoThrowing;
                     r |= kHelpless | kCrouching | kOnFloor | kFloorBelow;
                     effects |= 0x80;
@@ -935,8 +1169,8 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
     }
     const bool may_shoot = !(r & kNoShooting) && (def_.flags & 0x200);
     if (shoot_ticks == 0) {
-        if ((intent & kWantShoot) && may_shoot && shoot(dx)) r |= kShooting, variant |= 1;
-    } else if (gun() && ((intent & kWantShoot) || shoot_ticks >= gun()->keep) && may_shoot && shoot(dx)) {
+        if ((intent & kWantShoot) && may_shoot && shoot(dx)) r |= kShooting, variant |= 1, did |= 1;
+    } else if (weapon && ((intent & kWantShoot) || shoot_ticks >= weapon->keep) && may_shoot && shoot(dx)) {
         r |= kShooting;
         variant |= 1;
     } else {
@@ -945,7 +1179,8 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
     const bool may_throw = !(r & kNoThrowing) && (def_.flags & 0x400);
     if (throw_ticks) {
         r |= kThrowing;
-        if (!bombs || (!(intent & (kWantBomb | kWantBombHeld)) && throw_ticks < bombs->keep) || !may_throw) {
+        const Weapon* w = grenades();
+        if (!w || (!(intent & (kWantBomb | kWantBombHeld)) && throw_ticks < w->keep) || !may_throw) {
             throw_ticks = 0;
             status &= ~kThrowHeld;
         } else {
@@ -959,6 +1194,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
             if (status & kThrowReady) status |= kThrowHeld;
             r |= kThrowing;
             variant |= 2;
+            did |= 2;
         }
         status &= ~kThrowReady;
     }
@@ -971,6 +1207,8 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
     right = face;
     state = next;
     result = r;
+    history[history_at] = did;
+    history_at = (history_at + 1) % 8;
     anim.variant = variant;
     anim.pose = pose;
     if (health == 0) {
@@ -986,7 +1224,13 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
         frame = anim.hold(motions_, frame);
         return !moved;
     }
-    if (status & kTurnInProgress) {
+    if ((hit & 0x1c00) && pose == kStanding) {  // rejoices: the second part of the sequence
+        status |= 0x1000;
+        anim.slope = slope;
+        anim.pose = kStanding;
+        anim.select(motions_, right, false);
+        if (anim.sequence) anim.after_end(motions_);
+    } else if (status & kTurnInProgress) {
         anim.turn(motions_, right, turn_starts, slope);
     } else {
         anim.slope = slope;

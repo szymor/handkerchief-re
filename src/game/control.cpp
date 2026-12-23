@@ -95,34 +95,49 @@ Post post_of(const Object& m)
     return {m.x, m.y, sight, m.num.at("c"), m.num.at("d"), uint32_t(m.num.at("flags"))};
 }
 
-PostControl::Sight PostControl::look(const Actor& self, const Actor* target) const
+Post no_post()
+{
+    constexpr int kAnywhere = 1 << 28;
+    return {0, 0, {-0x80, -0x20, 0x80, 0x20}, kAnywhere, kAnywhere, 0};
+}
+
+Actor* first_at(const Squad& squad, const Rect& r)
+{
+    for (Actor* a : squad)
+        if (a->touches(r)) return a;
+    return nullptr;
+}
+
+PostControl::Sight PostControl::look(const Actor& self, const Squad& targets) const
 {
     Sight s;
     s.from = post_.x - post_.before;
     s.to = post_.x + post_.after;
     const Rect view{self.body.x + post_.sight.left, self.body.y + post_.sight.top, self.body.x + post_.sight.right,
                     self.body.y + post_.sight.bottom};
-    if (!target || !target->touches(view)) return s;
+    const Actor* target = first_at(targets, view);
+    if (!target) return s;
     s.target = target;
     Rect close = self.body.rect();
     close.left -= self.body.w;
     close.right += self.body.w;
     const int dx = target->body.x - self.body.x, dy = target->body.y - self.body.y;
-    s.far = !target->touches(close) && std::abs(dx) >= self.reach;
+    const bool near = target == targets.front() ? first_at(targets, close) != nullptr : target->touches(close);
+    s.far = !near && std::abs(dx) >= self.reach;
     s.side = dx < -10 ? 0 : dx > 10 ? 1 : -1;
     s.level = dy < -10 ? 0 : dy > 10 ? 1 : -1;
     return s;
 }
 
-uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, const Actor* target, uint32_t tick, Machine& machine)
+uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine)
 {
     voice_ = Silent;
     const uint32_t can = options(self, floor, now);
     uint32_t out = 0;
     switch (kind_) {
-    case Area: out = area(self, can, look(self, target), tick); break;
+    case Area: out = area(self, can, look(self, targets), tick); break;
     case Earth: out = earth(self, can, tick, machine); break;
-    case Chase: out = chase(self, can, look(self, target), tick, machine); break;
+    case Chase: out = chase(self, can, look(self, targets), tick, machine); break;
     }
     last_x = self.body.x;
     last_y = self.body.y;

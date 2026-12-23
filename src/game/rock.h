@@ -33,6 +33,8 @@ public:
     // Copies the grid of a moving piece of ground, but not onto cells that have
     // any of the `keep` bits (0x40c38b).
     void stamp(const Grid& piece, int x, int y, uint8_t keep);
+    // Takes such a piece away again: its cells are marked with 0x80 (0x40c44f).
+    void remove(const Grid& piece, int x, int y);
 
     bool open_sky(int x, int y) const;  // 0x40c600: nothing overhead, so rain falls here
     void find_roofs();                  // 0x40c4f2

@@ -15,6 +15,12 @@ struct Post {
 };
 
 Post post_of(const Object& mark);  // a CCastMK from the level
+Post no_post();  // for one that was not placed there
+
+// The player and the followers, in this order; empty if the player is dead or away.
+using Squad = std::vector<Actor*>;
+// The first of them that can be seen or hit there (0x419818).
+Actor* first_at(const Squad& squad, const Rect& r);
 
 class PostControl {
 public:
@@ -23,8 +29,7 @@ public:
 
     PostControl(Kind kind, const Post& post) : kind_(kind), post_(post) {}
 
-    // `target` may be null.
-    uint32_t decide(const Actor& self, uint8_t floor, uint32_t now, const Actor* target, uint32_t tick, Machine& machine);
+    uint32_t decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine);
     Voice voice() const { return voice_; }
     // Its bullet struck someone (0x420ab7): stand still for a second.
     void on_target_hit() { if (kind_ == Area) hold = 25; }
@@ -39,7 +44,7 @@ private:
         bool far = false;
         int side = -1, level = -1;  // 0 left or above, 1 right or below
     };
-    Sight look(const Actor& self, const Actor* target) const;  // 0x4200d0, 0x42028d
+    Sight look(const Actor& self, const Squad& targets) const;  // 0x4200d0, 0x42028d
     uint32_t area(const Actor&, uint32_t can, const Sight&, uint32_t tick);
     uint32_t earth(const Actor&, uint32_t can, uint32_t tick, Machine&);
     uint32_t chase(const Actor&, uint32_t can, const Sight&, uint32_t tick, Machine&);

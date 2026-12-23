@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "game/text.h"
+
 namespace hdk {
 
 namespace {
@@ -13,13 +15,21 @@ constexpr uint32_t kItemGone = 0x496458, kHealed = 0x492e78, kPaid = 0x492ed8, k
 constexpr int kMostHealth = 0x1500000;
 constexpr uint32_t kVehicle = 0xc0000;  // among the traits
 
-// The enemies that are ported so far, by their name in the level.
+// The enemies that are ported so far, by their name in the level, and what they
+// become in the player's squad (0x43745e, 0x42fea8, 0x42f7f3).
 struct Kind {
     const char* name;
-    uint32_t def;
+    uint32_t def, friend_def;
+    int ammo;
 };
-constexpr Kind kKinds[] = {{"CAPistol", 0x47ea50}, {"CAGunner", 0x47ec40}, {"CABomber", 0x47eb48}};
-constexpr uint32_t kBomberDef = 0x47eb48;
+constexpr uint32_t kBomber = 0x47eb48, kGhost = 0x47f9d0, kFriendGunner = 0x4807f8, kFriendBomber = 0x480700;
+constexpr Kind kKinds[] = {
+    {"CAPistol", 0x47ea50, kFriendGunner, 64}, {"CAGunner", 0x47ec40, kFriendGunner, 96}, {"CABomber", kBomber, kFriendBomber, 96}, {"CGhost", kGhost, 0, 0}};
+constexpr uint32_t kTurningBomb = 0x482590, kTurningBombFull = 0x48260c;
+constexpr uint32_t kGhostSoul = 0x4932e0, kArrival = 0x494160, kCharging = 0x492e48, kCharged = 0x492e18, kShield = 0x46ee20;
+constexpr uint32_t kWaitingMark = 0x46edf0, kNameArrow = 0x498e10, kBlinking = 0x50000;
+constexpr int kFullCharge = 0x140000, kMostFollowers = 5, kGhostLife = 749, kWait = 125;
+
 constexpr std::pair<const char*, PostControl::Kind> kControls[] = {
     {"CCtrlArea", PostControl::Area}, {"CCtrlEarth", PostControl::Earth}, {"CCtrlChase", PostControl::Chase}};
 
@@ -74,11 +84,11 @@ Play::Play(Assets& assets, Machine& machine, SoundQueue& sounds, const std::stri
     assets.load_hud();
     assets.load_sky(here_->scene.sky_number());  // the palette was just reset
     machine_.level_random_index = 0;
-    player_.weapon = armoury_.get(player_.def().weapon);
+    player_.turning_bombs[0] = armoury_.get(kTurningBomb);
+    player_.turning_bombs[1] = armoury_.get(kTurningBombFull);
     player_.status |= 1;
     player_.health = player_.max_health / 2;  // 0x43a647
     item_flight_ = item_flight(assets.exe);
-    spawn();
     announce();
 }
 
@@ -88,19 +98,17 @@ Play::Place& Play::load(const std::string& level)
     if (!place) {
         Level l = load_level(find_nocase(assets_.root, "System/" + level + ".hdk"));
         l.name = level;
-        place = std::make_unique<Place>(Place{Scene(assets_, machine_, std::move(l)), {}});
+        place = std::make_unique<Place>(Place{Scene(assets_, machine_, std::move(l)), {}, {}, {}, {}});
     }
     return *place;
 }
 
 void Play::enter(const std::string& level)  // 0x425fc3
 {
-    const bool known = places_.count(level);
     const Scene& from = here_->scene;
     Place& next = load(level);
-    next.scene.continue_weather(from);
+    next.scene.continue_from(from);
     here_ = &next;
-    if (!known) spawn();
     for (auto& list : shots_) list.clear();
     for (auto& list : blasts_) list.clear();
     effects_.clear();
@@ -124,10 +132,24 @@ void Play::announce()
     music_ = part == 0 ? (quiet ? -1 : 0x68) : part == 1 ? 0x65 : -1;
 }
 
-void Play::spawn()  // 0x445df3, 0x43dd53
+void Play::Place::bury(Actor&& who, int side)
+{
+    if (who.def().va == kGhost) return;  // 0x4394bd
+    who.turn_coat();
+    who.bearer = nullptr;
+    who.status |= 2;
+    who.health = 0;
+    const size_t most = side ? 15 : 31;
+    if (bodies[side].size() >= most) bodies[side].pop_back();
+    bodies[side].push_front(std::move(who));
+}
+
+// 0x445df3, 0x43dd53: every tick, since a switch may call more enemies later.
+void Play::spawn()
 {
     for (const Object& m : here_->scene.level().enemies.children) {
-        if (!here_->scene.condition(uint32_t(m.num.at("a")), m.text.at("name"))) continue;
+        if (here_->spawned.count(&m) || !here_->scene.condition(uint32_t(m.num.at("a")), m.text.at("name"))) continue;
+        here_->spawned.insert(&m);
         const auto kind = std::find_if(std::begin(kKinds), std::end(kKinds), [&](const Kind& k) { return m.text.at("leader") == k.name; });
         const auto control = std::find_if(std::begin(kControls), std::end(kControls),
                                           [&](const auto& c) { return m.text.at("controller") == c.first; });
@@ -135,15 +157,168 @@ void Play::spawn()  // 0x445df3, 0x43dd53
         Actor a(motions_, kind->def, m.x, m.y);
         a.status |= 0x201;
         a.right = m.num.at("flags") & 1;
-        a.weapon = armoury_.get(a.def().weapon);
-        if (kind->def == kBomberDef) {  // 0x42f8d2, 0x42f98c
-            a.weapon = armoury_.get(a.def().side_arm);
+        a.anim.select(motions_, a.right, false);
+        a.anim.left = 1;  // the first picture is only a glimpse
+        if (kind->def == kBomber) {  // 0x42f8d2; its pistol is for the player only (0x42f98c)
             a.bombs = armoury_.get(a.def().weapon);
-            a.shoots_crouched = true;
             a.reach = 0xb4;
+        } else if (kind->def != kGhost) {  // 0x4320af
+            a.weapon = armoury_.get(a.def().weapon);
         }
         PostControl c(control->second, post_of(m));
-        here_->enemies.push_back({int(here_->enemies.size()), std::move(a), c});
+        here_->enemies.push_back({next_id_++, std::move(a), c, kind->ammo, kind->ammo});
+        if (m.num.at("flags") & 0x100) {
+            flash(kArrival, m.x, m.y);
+            effects_.back().behind = true;
+            sound_at(0x1f - (machine_.random() & 1), m.x, m.y);
+        }
+    }
+}
+
+Squad Play::squad()
+{
+    Squad all;
+    if (!player_.health) return all;
+    all.push_back(&player_);
+    for (Soldier& s : squad_) all.push_back(&s.actor);
+    return all;
+}
+
+const Actor* Play::find_friend(int id) const
+{
+    if (id == kPlayerId) return &player_;
+    for (const Soldier& s : squad_)
+        if (s.id == id) return &s.actor;
+    return nullptr;
+}
+
+// 0x42e2aa: to the end of the squad. `turned`: straight from the enemy.
+void Play::join(Soldiers& from, Soldiers::iterator who, bool turned)
+{
+    Actor& a = who->actor;
+    a.reset_trail();
+    std::fill(std::begin(a.history), std::end(a.history), 0u);
+    a.history_at = 0;
+    a.status = (a.status & ~0x80u) | 0xc000;
+    a.weapon = a.bombs = nullptr;
+    if (turned) {
+        a.hit |= 0x800;
+        a.stunned = 12;
+    }
+    a.hit &= ~0x300u;
+    for (const Kind& k : kKinds)
+        if (k.def == a.def().va && k.friend_def) {
+            a.set_definition(k.friend_def);
+            a.max_health = a.def().health;
+        }
+    who->ticks = 0;
+    sound_at(0x4e, a.body.x, a.body.y);
+    squad_.splice(squad_.end(), from, who);
+    arm();
+}
+
+void Play::pick_up()  // 0x4251a2
+{
+    if (squad_.size() >= size_t(kMostFollowers)) return;
+    for (auto w = here_->waiting.begin(); w != here_->waiting.end(); ++w)
+        if (w->actor.touches(player_.body.rect())) return join(here_->waiting, w, false);
+}
+
+void Play::swap()  // 0x41d7d2: the first follower goes to the end
+{
+    if (squad_.size() < 2 || (player_.result & 0x20000003) != 3) return;
+    Actor& a = squad_.front().actor;
+    a.place(a.body.x, a.body.y);  // starts anew where it stands
+    squad_.splice(squad_.end(), squad_, squad_.begin());
+    player_.hit |= 0x800;
+    swapped_ = true;
+    sound_at(0x42, player_.body.x, player_.body.y);
+    arm();
+}
+
+// Which weapon and grenades the player has (0x41e631, 0x41e67f), and who takes
+// the harm: always the last follower (0x41cfaa).
+void Play::arm()
+{
+    player_.weapon = armoury_.get(player_.def().weapon);
+    player_.bombs = nullptr;
+    player_.rounds = player_.bomb_rounds = nullptr;
+    player_.bearer = nullptr;
+    if (squad_.empty()) return;
+    Actor* const last = &squad_.back().actor;
+    player_.bearer = last;
+    for (Soldier& s : squad_) s.actor.bearer = &s.actor == last ? nullptr : last;
+    Soldier& first = squad_.front();
+    if (!first.ammo) return;
+    if (first.actor.def().va == kFriendGunner) {
+        player_.weapon = armoury_.get(first.actor.def().weapon);
+        player_.rounds = &first.ammo;
+    } else if (first.actor.def().va == kFriendBomber) {
+        if (!(first.actor.result & 0x20000000)) player_.weapon = nullptr;
+        player_.bombs = armoury_.get(first.actor.def().weapon);
+        player_.bomb_rounds = &first.ammo;
+    }
+}
+
+// 0x42e0ab, 0x42dbc1: it stops fighting and waits for the player.
+void Play::turn(Soldiers::iterator enemy)
+{
+    Actor& a = enemy->actor;
+    a.reset_trail();
+    a.turn_coat();
+    a.status |= 0xc080;
+    enemy->ticks = kWait;
+    here_->waiting.splice(here_->waiting.begin(), here_->enemies, enemy);
+}
+
+void Play::update_waiting()  // the end of 0x42dbc1
+{
+    for (auto at = here_->waiting.begin(); at != here_->waiting.end();) {
+        const auto s = at++;
+        Actor& a = s->actor;
+        a.begin_tick();
+        a.leave_trail(a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }));
+        a.status &= ~0x200u;
+        a.end_tick();
+        a.status |= 0xc000;
+        if (--s->ticks) continue;
+        a.status = (a.status & ~0x80u) | 0x201;
+        s->control = PostControl(tick_ & 1 ? PostControl::Chase : PostControl::Earth, no_post());
+        here_->enemies.splice(here_->enemies.end(), here_->waiting, s);
+    }
+}
+
+void Play::update_bodies(int side)
+{
+    for (Actor& a : here_->bodies[side]) {
+        a.begin_tick();
+        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
+        a.end_tick();
+    }
+}
+
+void Play::update_squad()  // 0x4196af
+{
+    for (auto at = squad_.begin(); at != squad_.end();) {
+        const auto s = at++;
+        Actor& a = s->actor;
+        const bool ghost = a.def().va == kGhost;
+        if (ghost && !(a.status & 0x200) && ++s->ticks > kGhostLife) a.health = 0;  // 0x4394bd
+        // Each walks in the steps of the one before it.
+        const Actor& leader = s == squad_.begin() ? player_ : std::prev(s)->actor;
+        const Rect stood = a.body.rect();
+        a.begin_tick(&leader);
+        a.leave_trail(a.move(here_->scene.rock(), {}, {}, &leader));
+        a.status &= ~0x200u;
+        if (!a.health) {
+            die(a);
+            here_->bury(std::move(a), 1);
+            squad_.erase(s);
+            arm();
+            continue;
+        }
+        const std::optional<Pond> pond = a.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
+        a.end_tick(pond ? &*pond : nullptr);
     }
 }
 
@@ -176,9 +351,14 @@ void Play::update_effects()
     const Wind blow = wind();
     std::erase_if(effects_, [&](Effect& e) {
         if (!e.ticks && e.anim.finished(motions_)) return true;
-        if (e.follows) e.x = player_.body.x, e.y = player_.body.y;
+        if (e.follows >= 0) {
+            const Actor* who = find_friend(e.follows);
+            if (!who) return true;
+            e.x = who->body.x, e.y = who->body.y;
+        }
         e.frame = e.anim.advance(motions_, e.frame);
         if (!e.rises) return false;
+        if (e.y < 0) return true;
         int push = 0;  // 0x416566
         if (blow.strength && here_->scene.rock().open_sky(e.x, e.y)) push = (blow.strength == 2 ? 0x40000 : 0x18000) * (blow.left ? -1 : 1);
         e.vx = push < e.vx ? std::max(e.vx - 0x4000, push) : std::min(e.vx + 0x4000, push);
@@ -186,7 +366,7 @@ void Play::update_effects()
         e.x += e.fraction_x >> 16;
         e.fraction_x &= 0xffff;
         --e.y;
-        return e.ticks && --e.ticks == 0;
+        return e.ticks > 0 && --e.ticks == 0;
     });
 }
 
@@ -194,8 +374,12 @@ void Play::update_effects()
 const Rock* Play::use()
 {
     Scene& scene = here_->scene;
+    pick_up();
     const Object* o = scene.usable(player_.body.rect(), player_.intent & 0x10, player_.right);
-    if (!o) return nullptr;
+    if (!o) {
+        if (player_.intent & 0x10) swap();
+        return nullptr;
+    }
     if (o->cls == "CExit") {
         go_through(*o);
         return &here_->scene.rock();
@@ -221,14 +405,8 @@ void Play::go_through(const Object& exit)  // 0x42a917
         if (!out && o.text.count("name") && o.text.at("name") == arrival) out = &o;
     x = out ? x + out->x : player_.body.x;
     y = out ? y + out->y : player_.body.y;
-    if (next == now) {
-        player_.place(x, y);
-    } else {
-        player_.body.x = x;
-        player_.body.y = y;
-        player_.anim.sequence = 0;  // starts anew
-        player_.anim.index = 0;
-    }
+    player_.place(x, y);  // 0x41d239
+    for (Soldier& s : squad_) s.actor.place(x, y);
     // Not closer than 16 pixels to the edge of the level (0x40ba51).
     const Rect r = player_.body.rect();
     if (r.right > here_->scene.width() - 16) player_.body.x += here_->scene.width() - 16 - r.right;
@@ -237,32 +415,48 @@ void Play::go_through(const Object& exit)  // 0x42a917
     else if (r.top < 16) player_.body.y += 16 - r.top;
 }
 
-// 0x43ac97, 0x42f03d, 0x42e3f1. Not included: weapons and ammunition, which go to
-// the player's followers.
-void Play::take(ItemDef item, int amount)
+// 0x43ac97, 0x42f03d, 0x42e3f1. What the player has no use for goes to the
+// followers in turn (0x41e7bf). Not included: the special pieces (kind 6).
+void Play::take(const ItemDef& item, int amount)
 {
-    const auto sparkle = [&](uint32_t sequence) {
-        flash(sequence, player_.body.x, player_.body.y);
-        effects_.back().follows = true;
+    const auto sparkle = [&](uint32_t sequence, int id) {
+        const Body& b = find_friend(id)->body;
+        flash(sequence, b.x, b.y);
+        effects_.back().follows = id;
+        effects_.back().behind = true;
     };
     const int x = player_.body.x, y = player_.body.y;
+    const auto refill = [&](int& value, int most, int id) {
+        const int used = std::min(amount, most - value);
+        if (used <= 0) return;
+        value += used;
+        amount -= used;
+        sparkle(kHealed, id);
+        const Body& b = find_friend(id)->body;
+        sound_at(0x3e, b.x, b.y);
+    };
+    const auto heal = [&](Actor& a, int id) {
+        refill(a.health, a.max_health, id);
+        if (item.kind == ItemDef::Glucose) return;
+        a.cold = 0;
+        a.poison = std::clamp(a.poison + (item.kind == ItemDef::Heat ? 40 : -40), -200, 200);
+    };
     switch (item.kind) {
     case ItemDef::Glucose:
     case ItemDef::Heat:
     case ItemDef::Cold:
-        if (player_.health < player_.max_health) {
-            player_.health = std::min(player_.health + amount, player_.max_health);
-            sparkle(kHealed);
-            sound_at(0x3e, x, y);
-        }
-        if (item.kind != ItemDef::Glucose) {
-            player_.cold = 0;
-            player_.poison = std::clamp(player_.poison + (item.kind == ItemDef::Heat ? 40 : -40), -200, 200);
-        }
+        heal(player_, kPlayerId);
+        for (Soldier& s : squad_)
+            if (amount) heal(s.actor, s.id);
+        break;
+    case ItemDef::Grenades:
+    case ItemDef::Bullets:
+        for (Soldier& s : squad_)
+            if (amount && s.actor.def().va == (item.kind == ItemDef::Bullets ? kFriendGunner : kFriendBomber)) refill(s.ammo, s.ammo_max, s.id);
         break;
     case ItemDef::Money:
         money_ += amount;
-        sparkle(kPaid);
+        sparkle(kPaid, kPlayerId);
         break;
     case ItemDef::Life:
         player_.health = player_.max_health = std::min(player_.max_health + amount, kMostHealth);
@@ -275,8 +469,9 @@ void Play::take(ItemDef item, int amount)
         break;
     case ItemDef::Master:
         master_ = true;
+        here_->scene.set_switch("nurse", 2);  // calls the ghosts in the first level
         hud_.react(Hud::Changed);
-        sparkle(kMastered);
+        sparkle(kMastered, kPlayerId);
         sound_at(0x5b, x, y);
         break;
     default: break;
@@ -287,7 +482,7 @@ void Play::update_items()
 {
     std::erase_if(items_, [&](Item& i) {
         if (!i.fly(here_->scene.rock(), wind())) return true;
-        if (i.takeable() && player_.touches(i.ball.body.rect())) {  // 0x439af8
+        if (i.takeable() && player_.touches(i.ball.body.rect())) {  // 0x439af8; followers take nothing
             take(i.def, i.amount());
             sound_at(i.def.take_sound, i.ball.body.x, i.ball.body.y, 0, any_pitch());
             return true;
@@ -299,19 +494,21 @@ void Play::update_items()
     });
 }
 
-void Play::die(const Actor& who)  // 0x42df5e
+void Play::die(Actor& who)  // 0x42df5e, 0x43951a
 {
+    const bool ghost = who.def().va == kGhost;
     drop_items(assets_.exe, item_flight_, who, items_, machine_);
-    flash(kRisingSoul, who.body.x, who.body.y - 16);
-    effects_.back().rises = true;
-    effects_.back().ticks = 75;
-    sound_at(0x49 + (machine_.random() & 1), who.body.x, who.body.y);
+    flash(ghost ? kGhostSoul : kRisingSoul, who.body.x, who.body.y - (ghost ? 0 : 16));
+    effects_.back().rises = effects_.back().behind = true;
+    effects_.back().ticks = ghost ? -1 : 75;
+    const int voice = machine_.random() & 1;
+    sound_at(ghost ? (voice ? 0xff : 0x4b) : 0x49 + voice, who.body.x, who.body.y);
 }
 
 void Play::fire(const Actor& who, int list, int owner)
 {
     if (who.launched) launch(who, *who.launched, *who.weapon, list, owner);
-    if (who.thrown) launch(who, *who.thrown, *who.bombs, list, owner);
+    if (who.thrown) launch(who, *who.thrown, *who.thrown_with, list, owner);
 }
 
 void Play::launch(const Actor& who, const Launch& from, const Weapon& w, int list, int owner)
@@ -339,13 +536,16 @@ void Play::update_shots(int list)
 {
     std::erase_if(shots_[list], [&](Shot& s) {
         const Weapon& w = *s.weapon;
+        if (w.tail && !(s.wet && (w.flags & 0x400))) {  // 0x428235
+            flash(w.tail, s.body.x, s.body.y);
+            effects_.back().behind = true;
+        }
         if (!s.fly(here_->scene.rock(), wind())) return true;
         const auto strike = [&](Actor& target) {  // 0x428526
             if (!target.touches(s.body.rect())) return false;
             const uint32_t effect = target.take_hit(w.damage_kind, s.damage, s.vx > 0);
             if (effect & Actor::kNoEffect) return false;
-            if (&target == &player_) hud_.react(Hud::Struck);
-            for (Enemy& e : here_->enemies)
+            for (Soldier& e : here_->enemies)
                 if (e.id == s.owner) e.control.on_target_hit();
             const bool vehicle = target.def().traits & kVehicle, right = s.vx >= 0;
             const bool armour = effect & Actor::kArmour;
@@ -357,10 +557,16 @@ void Play::update_shots(int list)
             return true;
         };
         if (list == 0) {
-            if (strike(player_)) return true;
+            if (Actor* a = first_at(squad(), s.body.rect()); a && strike(*a)) return true;
         } else {
-            for (Enemy& e : here_->enemies)
-                if (strike(e.actor)) return true;
+            for (auto e = here_->enemies.begin(); e != here_->enemies.end(); ++e) {
+                if (!strike(e->actor)) continue;
+                // A bomb that turns enemies: it joins at once if there is room.
+                if ((w.damage_kind & 0x40) && player_.health && squad_.size() < size_t(kMostFollowers) &&
+                    !(e->actor.def().traits & kVehicle) && (e->actor.hit & 0x100))
+                    join(here_->enemies, e, true);
+                return true;
+            }
         }
         const Shot::End end = s.land(motions_, here_->scene.rock());
         if (end == Shot::Bounced) sound_at(w.bounce_sound, s.body.x, s.body.y, 0, any_pitch());
@@ -382,9 +588,9 @@ void Play::update_blasts(int list)
             return true;
         };
         if (list == 0) {
-            burn(player_);
+            if (Actor* a = first_at(squad(), b.area)) burn(*a);
         } else {
-            for (Enemy& e : here_->enemies)
+            for (Soldier& e : here_->enemies)
                 if (burn(e.actor)) break;  // only the first one, as in the original
         }
         return !b.update(motions_);
@@ -393,19 +599,31 @@ void Play::update_blasts(int list)
 
 void Play::update_enemies()
 {
-    std::erase_if(here_->enemies, [&](Enemy& e) {
-        Actor& a = e.actor;
+    for (auto at = here_->enemies.begin(); at != here_->enemies.end();) {
+        const auto e = at++;
+        Actor& a = e->actor;
+        const bool ghost = a.def().va == kGhost;
+        const Squad targets = squad();
         a.begin_tick();
-        a.move(here_->scene.rock(), [&](uint8_t floor, uint32_t now) { return e.control.decide(a, floor, now, &player_, tick_, machine_); });
-        fire(a, 0, e.id);  // even if it was shot dead this tick
+        a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t floor, uint32_t now) { return e->control.decide(a, floor, now, targets, tick_, machine_); }));
+        a.status |= 0x200;
+        fire(a, 0, e->id);  // even if it was shot dead this tick
+        if (!a.health && ghost) a.health = a.max_health;  // 0x43951a
         if (!a.health) {
             die(a);
-            return true;
+            here_->bury(std::move(a), 0);
+            here_->enemies.erase(e);
+            continue;
         }
-        a.press(player_);
+        if (a.hit & 0x300) {
+            turn(e);
+            continue;
+        }
+        Actor* near = first_at(targets, a.body.rect());
+        if (near && !ghost) a.press(*near);
         a.end_tick();
-        return false;
-    });
+        if (ghost && near && squad_.size() < 15) join(here_->enemies, e, true);  // 0x42e548
+    }
 }
 
 // 0x411c60: move just enough to keep the player inside the free area, then stay
@@ -427,7 +645,8 @@ void Play::follow()
 int Play::enemy_state() const
 {
     int sum = 0;
-    for (const Enemy& e : here_->enemies) sum = int(uint32_t(sum) * 31u + uint32_t(e.actor.body.x * 7 + e.actor.body.y + e.actor.health));
+    for (const Soldiers* all : {static_cast<const Soldiers*>(&here_->enemies), static_cast<const Soldiers*>(&here_->waiting), &squad_})
+        for (const Soldier& e : *all) sum = int(uint32_t(sum) * 31u + uint32_t(e.actor.body.x * 7 + e.actor.body.y + e.actor.health + e.ammo));
     for (const auto& list : shots_)
         for (const Shot& s : list) sum = int(uint32_t(sum) * 31u + uint32_t(s.body.x * 7 + s.body.y));
     for (const Item& i : items_) sum = int(uint32_t(sum) * 31u + uint32_t(i.ball.body.x * 7 + i.ball.body.y));
@@ -456,39 +675,81 @@ void Play::step(Canvas& canvas, uint32_t buttons)
     here_->scene.update();
     update_effects();
     update_items();
+    update_waiting();
+    spawn();
     for (int list : {0, 1}) {
+        update_bodies(list);
         update_shots(list);
         update_blasts(list);
     }
     update_enemies();
+    update_player(input);
+    update_squad();
+
+    follow();
+    tint();
+    draw(canvas);
+}
+
+// Holding the bomb button moves health into the bomb (0x42eb46).
+void Play::charge(const Actor& a)
+{
+    if (a.charge && !charge_handle_) charge_handle_ = sounds_.play(0x51, true);
+    if (!a.charge && charge_handle_) sounds_.stop(std::exchange(charge_handle_, 0));
+    if (a.charge) sounds_.set_pitch(charge_handle_, a.charge / 0x1aaaa * 0x155 + 0x1000);
+}
+
+void Play::update_player(uint32_t input)
+{
     if (dead_ticks_) {
         // Only where there is music.
         if (++dead_ticks_ > 1 && std::exchange(music_handle_, 0)) {
             sounds_.stop_all();
             sounds_.play(0x5c);
         }
-    } else {
-        const Rect stood = player_.body.rect();
-        player_.set_definition(master_ ? kPlayerMaster : kPlayerStart);
-        if (shield_) {  // 0x42ec3d
-            player_.hit |= 1;
-            --shield_;
-        }
         player_.begin_tick();
-        player_.move(here_->scene.rock(), [&](uint8_t, uint32_t) { return keys_.actions(input, player_.result); }, [&] { return use(); });
-        fire(player_, 1, -1);
-        if (!player_.health) {
-            die(player_);
-            dead_ticks_ = 1;
-        } else {
-            const std::optional<Pond> pond = player_.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
-            player_.end_tick(pond ? &*pond : nullptr);
-        }
+        player_.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
+        player_.end_tick();
+        return;
     }
-
-    follow();
-    tint();
-    draw(canvas);
+    const Rect stood = player_.body.rect();
+    player_.set_definition(master_ ? kPlayerMaster : kPlayerStart);
+    player_.charge_bomb();
+    charge(player_);
+    if (shield_) {  // 0x42ec3d
+        player_.hit |= 1;
+        --shield_;
+    }
+    const int followers = int(squad_.size());
+    if (std::exchange(swapped_, false) || (followers == 1 && !followers_before_))
+        name_ticks_ = 50;
+    else if (name_ticks_)
+        --name_ticks_;
+    followers_before_ = followers;
+    arm();
+    player_.begin_tick();
+    player_.leave_trail(player_.move(here_->scene.rock(), [&](uint8_t, uint32_t) { return keys_.actions(input, player_.result); }, [&] { return use(); }));
+    if (player_.result & 0xc000000) hud_.react(Hud::Struck);
+    fire(player_, 1, -1);
+    if (!player_.health) {
+        die(player_);
+        hud_.react(Hud::Lost);
+        for (Soldier& s : squad_) here_->bury(std::move(s.actor), 1);
+        squad_.clear();
+        player_.bearer = nullptr;
+        player_.turn_coat();
+        player_.status |= 2;
+        player_.charge = 0;
+        charge(player_);
+        dead_ticks_ = 1;
+        return;
+    }
+    const std::optional<Pond> pond = player_.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
+    player_.end_tick(pond ? &*pond : nullptr);
+    if (!master_) {  // 0x43a8b7: this form cannot charge bombs
+        player_.status &= ~0x60u;
+        player_.health += std::exchange(player_.charge, 0);
+    }
 }
 
 // 0x43d4ff: the fade from black, rain and the sky's flashes.
@@ -517,21 +778,59 @@ void Play::draw(Canvas& canvas)
     const auto sprite = [&](uint32_t frame, uint32_t base, int x, int y) {
         if (frame) here_->scene.draw_sprite(canvas, camera_x_, camera_y_, frame, base, x, y);
     };
-    // The order of 0x42309e: rising souls, characters, projectiles, flashes.
-    for (const Effect& e : effects_)
-        if (e.rises) sprite(e.frame, 0, e.x, e.y);
-    for (const Enemy& e : here_->enemies) sprite(e.actor.frame, e.actor.tile_base, e.actor.body.x, e.actor.body.y);
-    if (!dead_ticks_) sprite(player_.frame, player_.tile_base, player_.body.x, player_.body.y);
+    const auto person = [&](const Actor& a) { sprite(a.frame, a.tile_base, a.body.x, a.body.y); };
+    // The order of 0x42309e.
+    for (const auto& side : here_->bodies)
+        for (const Actor& a : side) person(a);
+    for (const Soldier& s : here_->waiting) {
+        sprite(kWaitingMark, 0, s.actor.body.x, s.actor.body.rect().top);
+        person(s.actor);
+    }
     for (const Item& i : items_) sprite(i.frame, 0, i.ball.body.x, i.ball.body.y);
+    for (const Effect& e : effects_)
+        if (e.behind) sprite(e.frame, 0, e.x, e.y);
+    for (const Soldier& e : here_->enemies) person(e.actor);
+    draw_player(canvas);
     for (const auto& list : shots_)
         for (const Shot& s : list) sprite(s.frame, 0, s.body.x, s.body.y);
     for (const auto& list : blasts_)
         for (const Blast& b : list) sprite(b.frame, 0, b.x, b.y);
     for (const Effect& e : effects_)
-        if (!e.rises) sprite(e.frame, 0, e.x, e.y);
+        if (!e.behind) sprite(e.frame, 0, e.x, e.y);
     here_->scene.draw(canvas, camera_x_, camera_y_, kFront);
     canvas.set_area(whole);
-    hud_.draw(canvas, machine_, player_, money_, std::clamp(level()[0] - 'a', 0, 9));
+    std::vector<Hud::Row> rows{{&player_}};
+    for (const Soldier& s : squad_) rows.push_back({&s.actor, s.ammo, s.ammo_max, s.actor.def().va == kFriendBomber});
+    hud_.draw(canvas, machine_, rows, weapon_kind(), money_, std::clamp(level()[0] - 'a', 0, 9));
+}
+
+// Message 0x12 to the first follower: index into the list of weapon names.
+int Play::weapon_kind() const
+{
+    if (squad_.empty() || !squad_.front().ammo) return 0;
+    const uint32_t def = squad_.front().actor.def().va;
+    return def == kFriendGunner ? 2 : def == kFriendBomber ? 1 : 0;
+}
+
+void Play::draw_player(Canvas& canvas)  // 0x42e95a
+{
+    const auto sprite = [&](uint32_t frame, uint32_t base, int x, int y) {
+        if (frame) here_->scene.draw_sprite(canvas, camera_x_, camera_y_, frame, base, x, y);
+    };
+    // From the back of the row, so that those ahead are on top (0x412cac).
+    for (auto s = squad_.rbegin(); s != squad_.rend(); ++s) sprite(s->actor.frame, s->actor.tile_base, s->actor.body.x, s->actor.body.y);
+    const Body& b = player_.body;
+    if (player_.charge) sprite(player_.charge < kFullCharge ? kCharging : kCharged, kBlinking, b.x, b.y);
+    if (shield_ && ((machine_.frame & 1) || shield_ > 25)) sprite(kShield, 0, b.x, b.y + (player_.result & 0x40000000 ? 12 : 0));
+    if (name_ticks_ && !weapon_kind()) name_ticks_ = 0;
+    if (name_ticks_) {
+        const Rect r = b.rect();
+        const int x = (r.left + r.right) / 2, y = r.top - 16;
+        const WeaponLabel label = weapon_label(assets_.exe, weapon_kind());
+        sprite(kNameArrow, 0, x, y);
+        draw_text_centered(canvas, label.name, x - camera_x_ + canvas.area().left, y - camera_y_ + canvas.area().top, 0, label.color, 0);
+    }
+    sprite(player_.frame, player_.tile_base, b.x, b.y);
 }
 
 }  // namespace hdk

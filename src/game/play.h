@@ -1,11 +1,12 @@
 // A running level: the player, the camera and the scenery.
 //
 // Still missing (docs/porting-plan.md, milestone 4): the opening scene, the
-// other enemies, weapon changes and followers, harm from rain.
+// other enemies, harm from rain.
 #pragma once
 #include <list>
 #include <map>
 #include <memory>
+#include <set>
 
 #include "game/control.h"
 #include "game/hud.h"
@@ -30,16 +31,21 @@ public:
     size_t items() const { return items_.size(); }
     int enemy_state() const;  // for checksums
     size_t enemies() const { return here_->enemies.size(); }
+    size_t followers() const { return squad_.size(); }
     size_t shots() const { return shots_[0].size() + shots_[1].size(); }
     int camera_x() const { return camera_x_; }  // the level position at the top left of the picture
     int camera_y() const { return camera_y_; }
 
 private:
-    struct Enemy {
+    // An enemy, a soldier who changes sides or one of the player's followers.
+    struct Soldier {
         int id;
         Actor actor;
-        PostControl control;
+        PostControl control;    // of an enemy
+        int ammo = 0, ammo_max = 0;  // +0x118, +0x11c; only counted for followers
+        int ticks = 0;          // until a waiting one is an enemy again; how long a ghost has followed
     };
+    using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
         int x, y;
         Animation anim;
@@ -47,11 +53,16 @@ private:
         bool rises = false;
         int ticks = 0;  // 0: gone after one round
         int fraction_x = 0, fraction_y = 0, vx = 0;
-        bool follows = false;  // the player (CFlashPos)
+        int follows = -1;     // id of a character (CFlashPos)
+        bool behind = false;  // the characters
     };
     struct Place {  // a level, kept as it was left
         Scene scene;
-        std::list<Enemy> enemies;
+        Soldiers enemies;
+        Soldiers waiting;              // turned, but not yet in the player's squad
+        std::list<Actor> bodies[2];    // the enemies', the player's; newest first
+        std::set<const Object*> spawned;  // marks that have placed their enemy
+        void bury(Actor&& who, int side);  // 0x4254d2
     };
 
     Place& load(const std::string& level);
@@ -59,12 +70,26 @@ private:
     void enter(const std::string& level);
     const Rock* use();
     void go_through(const Object& exit);
-    void take(ItemDef item, int amount);
+    void take(const ItemDef& item, int amount);
     void update_items();
     void draw(Canvas& canvas);
+    void draw_player(Canvas& canvas);
+    int weapon_kind() const;
     void tint();
     void follow();
     void spawn();
+    Squad squad();  // who of the player's side can be hit
+    const Actor* find_friend(int id) const;
+    void join(Soldiers& from, Soldiers::iterator who, bool turned);
+    void pick_up();
+    void swap();
+    void arm();
+    void charge(const Actor& a);
+    void turn(Soldiers::iterator enemy);
+    void update_waiting();
+    void update_bodies(int side);
+    void update_squad();
+    void update_player(uint32_t input);
     void update_effects();
     void update_shots(int list);
     void update_blasts(int list);
@@ -73,7 +98,7 @@ private:
     void fire(const Actor& who, int list, int owner);
     void launch(const Actor& who, const Launch& from, const Weapon& weapon, int list, int owner);
     void flash(uint32_t sequence, int x, int y);
-    void die(const Actor& who);
+    void die(Actor& who);  // leaves things behind; the body is up to the caller
     // A sound from a place in the level, as the player hears it (0x426a11).
     void sound_at(int id, int x, int y, int volume = 0, int pitch = 0x1000);
     int any_pitch() { return (machine_.random() & 3) * 0x155 + 0x1000; }
@@ -81,6 +106,7 @@ private:
 
     // The picture's place on the screen; HUD bars are above and below (0x40efa7).
     static constexpr int kTop = 32, kViewHeight = 320;
+    static constexpr int kPlayerId = 0;
 
     Assets& assets_;
     Machine& machine_;
@@ -90,6 +116,12 @@ private:
     Motions motions_;
     Armoury armoury_;
     Actor player_;
+    Soldiers squad_;  // followers, in the order they walk; the first lends its weapon
+    int next_id_ = kPlayerId + 1;
+    int followers_before_ = 0;
+    bool swapped_ = false;  // +0x104
+    int name_ticks_ = 0;    // +0x12c: shows the weapon's name
+    uint32_t charge_handle_ = 0;
     KeyControl keys_;
     Hud hud_;
     Weapon item_flight_;

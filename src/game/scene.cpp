@@ -1,6 +1,7 @@
 #include "game/scene.h"
 
 #include <algorithm>
+#include <utility>
 #include <cstdio>
 
 namespace hdk {
@@ -125,8 +126,22 @@ Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), m
     fill_rock(level_.front);
 }
 
-void Scene::continue_weather(const Scene& from)
+void Scene::update_ground()
 {
+    for (auto& [o, there] : ground_) {
+        const bool now = condition(uint32_t(o->num.at("condition")), o->text.at("switch"));
+        if (now == std::exchange(there, now)) continue;
+        const int x = o->x + o->num.at("gridX"), y = o->y + o->num.at("gridY");  // 0x42bf48
+        if (now)
+            rock_.stamp(o->grid, x, y, 0xdf);
+        else
+            rock_.remove(o->grid, x, y);
+    }
+}
+
+void Scene::continue_from(const Scene& from)
+{
+    switches_ = from.switches_;
     Conditions c = start_conditions(level_);
     c.rain = from.conditions_.rain;
     rain_left_ = from.rain_left_, rain_phase_ = from.rain_phase_;
@@ -216,6 +231,7 @@ void Scene::step_sky()  // 0x4479b7, in 1/65536 pixels per drawn frame
 void Scene::update()  // the part of 0x424c01 that exists so far
 {
     step_weather();
+    update_ground();
     step_sky();
 }
 
@@ -250,7 +266,8 @@ int Scene::switch_value(const std::string& name) const
     if (name == "windLR") return conditions_.wind_dir;
     if (name == "time") return conditions_.time;
     if (name == "weather") return conditions_.weather;
-    return 0;
+    const auto it = switches_.find(name);
+    return it == switches_.end() ? 0 : it->second;
 }
 
 std::optional<int> Scene::height_value(const std::string& name) const
@@ -377,8 +394,10 @@ std::optional<Pond> Scene::pond_at(const Rect& r)
 void Scene::fill_rock(const Object& o)
 {
     const auto offset = [&](const char* name) { return o.num.count(name) ? o.num.at(name) : 0; };
-    if (o.cls == "CEarthRock" && condition(uint32_t(o.num.at("condition")), o.text.at("switch")))  // 0x42bf48
-        rock_.stamp(o.grid, o.x + offset("gridX"), o.y + offset("gridY"), 0xdf);
+    if (o.cls == "CEarthRock") {
+        ground_.push_back({&o, condition(uint32_t(o.num.at("condition")), o.text.at("switch"))});
+        if (ground_.back().second) rock_.stamp(o.grid, o.x + offset("gridX"), o.y + offset("gridY"), 0xdf);
+    }
     if (o.cls == "CEarthFluct")  // 0x42c531
         rock_.stamp(o.grid, o.x + offset("gridX"), height_value(o.text.at("switch")).value_or(0) + offset("gridY"), 0xdf);
     if (o.cls == "CPond" && !o.grid.cells.empty()) {  // 0x42d506

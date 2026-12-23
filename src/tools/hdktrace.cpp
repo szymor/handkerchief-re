@@ -65,6 +65,21 @@ void load(Actor& a, const Record& r)
     a.anim.pose = r.i32(0x68);
     a.anim.variant = r.i32(0x6c);
     a.anim.slope = r.i32(0x74);
+    a.history_at = r.i32(0xb8);
+    for (size_t i = 0; i < 8; ++i) a.history[i] = r.u32(0xbc + i * 4);
+    a.trail_lag = r.i32(0xe0);
+    a.trail_write = r.i32(0xe4);
+    a.trail_read = r.i32(0xe8);
+    a.trail_back = r.i32(0xec);
+    a.trail_hold = r.i32(0xf0);
+}
+
+// The first Master item calls the ghosts and opens the way behind them.
+void ground(Scene& scene, const std::vector<Record>& log, size_t t)
+{
+    constexpr uint32_t kMaster = 0x480510;
+    if (t && log[t - 1].u32(0x78) == kMaster) scene.set_switch("nurse", 2);
+    scene.update_ground();
 }
 
 // Names what differs; empty when nothing does.
@@ -244,6 +259,7 @@ struct Fight {
 
     void weather(size_t t)
     {
+        ground(scene, log, t);
         for (const Thing& o : things[t ? t - 1 : 0])
             if (o.kind == 0) machine.level_random_index = uint8_t(o.u32(0x1c));
         scene.step_weather();
@@ -269,9 +285,8 @@ struct Fight {
             a.max_health = o.i32(0x90);
             a.weapon = armoury.get(a.def().weapon);
             if (o.u32(0) == kBomber) {
-                a.weapon = armoury.get(a.def().side_arm);
+                a.weapon = nullptr;
                 a.bombs = armoury.get(a.def().weapon);
-                a.shoots_crouched = true;
                 a.reach = 0xb4;
             }
             soldiers.push_back(std::move(a));
@@ -349,7 +364,7 @@ struct Fight {
             uint32_t wish = 0;
             a.begin_tick();
             a.move(scene.rock(), [&](uint8_t floor, uint32_t result) {
-                return wish = control.decide(a, floor, result, &player, now, machine);
+                return wish = control.decide(a, floor, result, player.health ? Squad{&player} : Squad{}, now, machine);
             });
             if (a.launched) ++fired, flying[0].emplace_back(motions, *a.weapon, *a.launched);
             if (a.thrown) ++thrown, flying[0].emplace_back(motions, *a.bombs, *a.thrown);
@@ -471,12 +486,101 @@ struct Fight {
     static int distance(const Object& m, const Thing& o) { return std::abs(m.x - o.i32(0x18)) + std::abs(m.y - o.i32(0x1c)); }
 };
 
+// Compares the player's followers, each tick from the original's state. The log
+// has no trails, so they are put together from where everyone was.
+struct SquadCheck {
+    const Motions& motions;
+    Scene& scene;
+    const std::vector<Record>& log;
+    std::vector<std::vector<Thing>> things;
+    std::map<uint32_t, std::vector<Footstep>> trails;
+    int ticks = 0, wrong = 0, shown = 0, joined = 0, swaps = 0, left = 0;
+
+    static Footstep step_of(const Record& r)
+    {
+        return {r.i32(0x18), r.i32(0x1c), bool(r.u32(0x100) & 0x80), r.i32(0x68), bool(r.actor[0x70])};
+    }
+    void keep_trail(uint32_t at, const Record* before, const Record& after)
+    {
+        auto& trail = trails[at];
+        if (trail.empty() || !before) trail.assign(10, step_of(after));
+        if (before && before->i32(0xe4) != after.i32(0xe4)) trail[size_t(before->i32(0xe4))] = step_of(after);
+    }
+    static std::vector<const Thing*> squad(const std::vector<Thing>& all)
+    {
+        std::vector<const Thing*> out;
+        for (const Thing& t : all)
+            if (t.kind == 5) out.push_back(&t);
+        std::sort(out.begin(), out.end(), [](const Thing* a, const Thing* b) { return a->list < b->list; });
+        return out;
+    }
+    static Record record(const Thing& t)
+    {
+        Record r{};
+        std::memcpy(r.actor, t.bytes.data(), std::min<size_t>(0x130, t.bytes.size()));
+        return r;
+    }
+    void tick(size_t t)
+    {
+        ground(scene, log, t);
+        const auto before = squad(things[t - 1]), after = squad(things[t]);
+        keep_trail(0, &log[t - 1], log[t]);
+        const bool swapped = before.size() > 1 && after.size() == before.size() && before[0]->at != after[0]->at;
+        swaps += swapped;
+        Record leader = log[t];
+        uint32_t leader_at = 0;
+        for (const Thing* now : after) {
+            const Record r = record(*now);
+            const auto old = std::find_if(before.begin(), before.end(), [&](const Thing* b) { return b->at == now->at; });
+            if (old == before.end()) {
+                ++joined;
+                keep_trail(now->at, nullptr, r);
+            } else {
+                Record was = record(**old);
+                Actor ahead(motions, leader.u32(0x78), 0, 0), a(motions, was.u32(0x78), 0, 0);
+                load(ahead, leader);
+                ahead.effects = leader.u32(0x10c);
+                ahead.trail = trails[leader_at];
+                load(a, was);
+                if (swapped && *old == before[0]) {
+                    a.place(a.body.x, a.body.y);
+                    trails[now->at] = a.trail;
+                    std::memcpy(was.actor + 0xe4, &a.trail_write, 4);
+                }
+                a.begin_tick(&ahead);
+                a.hit = (r.u32(0x100) & 0x8000000 ? 0x20u : 0) | (r.u32(0x100) & 0x4000000 ? 0x10u : 0);
+                a.leave_trail(a.move(scene.rock(), {}, {}, &ahead));
+                ++ticks;
+                std::string d = compare(a, r);
+                const auto check = [&](const char* name, long ours, long original) {
+                    if (ours != original) d += std::string(" ") + name + " " + std::to_string(ours) + "/" + std::to_string(original);
+                };
+                check("lag", a.trail_lag, r.i32(0xe0));
+                check("write", a.trail_write, r.i32(0xe4));
+                check("read", a.trail_read, r.i32(0xe8));
+                check("back", a.trail_back, r.i32(0xec));
+                check("hold", a.trail_hold, r.i32(0xf0));
+                check("history", long(a.history[(a.history_at + 7) % 8]), long(r.u32(0xbc + size_t(a.history_at + 7) % 8 * 4)));
+                if (!d.empty()) {
+                    ++wrong;
+                    if (shown++ < 25) std::printf("tick %zu follower %d at %d,%d:%s\n", t, now->list, was.i32(0x18), was.i32(0x1c), d.c_str());
+                }
+                keep_trail(now->at, &was, r);
+            }
+            leader = r;
+            leader_at = now->at;
+        }
+        for (const Thing* b : before)
+            if (std::none_of(after.begin(), after.end(), [&](const Thing* n) { return n->at == b->at; })) ++left;
+    }
+};
+
 }  // namespace
 
 int main(int argc, char** argv)
 try {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: hdktrace GAME_DIR LEVEL LOG [FIRST_TICK [--run|--fight]]\n");
+        std::fprintf(stderr, "usage: hdktrace GAME_DIR LEVEL LOG [FIRST_TICK [--run|--fight|--squad]]\n");
         return 2;
     }
     Assets assets(argv[1]);
@@ -491,26 +595,47 @@ try {
     if (log.size() < 2) throw std::runtime_error("the log is empty");
 
     int shown = 0, wrong = 0, ticks = 0;
+    const auto things = load_things(std::string(argv[3]) + ".obj");
     const auto run = [&](size_t first, bool restart) {
         Actor a(motions, log[first].u32(0x78), 0, 0);
         KeyControl keys(log[first].actor[0x103] & 0x20);
         load(a, log[first]);
         Armoury armoury(assets.exe);
-        a.weapon = armoury.get(a.def().weapon);
+        a.turning_bombs[0] = armoury.get(0x482590);
+        a.turning_bombs[1] = armoury.get(0x48260c);
         for (size_t i = first + 1; i < log.size() && log[i].actor_at; ++i) {
             const Record& r = log[i];
+            ground(scene, log, i);
             const uint32_t actions = keys.actions(log[i].input, log[i - 1].u32(0x100));
-            if (restart) load(a, log[i - 1]);
+            if (restart) {
+                load(a, log[i - 1]);
+                a.charge = log[i - 1].i32(0x11c);
+            }
             a.set_definition(r.u32(0x78));
-            a.intent = a.effects = 0;
-            a.launched.reset();
-            // Damage comes from outside the movement code, so take it from the log.
+            a.charge_bomb();
+            a.begin_tick();
+            // The first follower lends its weapon.
+            a.weapon = armoury.get(a.def().weapon);
+            a.bombs = nullptr;
+            const auto squad = i <= things.size() ? SquadCheck::squad(things[i - 1]) : std::vector<const Thing*>{};
+            if (!squad.empty() && squad[0]->u32(0x118)) {
+                const ActorDef lent = motions.actor(squad[0]->u32(0x78));
+                if (squad[0]->u32(0) == 0x470c50) a.weapon = armoury.get(lent.weapon);
+                if (squad[0]->u32(0) == 0x470bc0) {
+                    if (!(squad[0]->u32(0x100) & 0x20000000)) a.weapon = nullptr;
+                    a.bombs = armoury.get(lent.weapon);
+                }
+            }
+            // Damage and changes of the squad come from outside the movement code, so
+            // take them from the log.
+            if (r.u32(0x104) & 1) a.hit |= 0x800;
             a.hit = (a.hit & ~0x30u) | (r.u32(0x100) & 0x8000000 ? 0x20u : 0) | (r.u32(0x100) & 0x4000000 ? 0x10u : 0);
             if (!log[i - 1].i32(0x8c)) break;
             a.move(scene.rock(), [&](uint8_t, uint32_t) { return actions; });
             a.hit = 0;
             ++ticks;
-            const std::string d = compare(a, r);
+            std::string d = compare(a, r);
+            if (a.charge != r.i32(0x11c)) d += " charge " + std::to_string(a.charge) + "/" + std::to_string(r.i32(0x11c));
             if (d.empty()) continue;
             ++wrong;
             if (shown++ < 25) std::printf("tick %d input %x:%s\n", r.tick, r.input, d.c_str());
@@ -519,6 +644,12 @@ try {
     };
     const size_t first = argc > 4 ? std::stoul(argv[4]) : 0;
     if (first + 1 >= log.size()) throw std::runtime_error("the log ends before that tick");
+    if (argc > 5 && std::string(argv[5]) == "--squad") {
+        SquadCheck s{motions, scene, log, load_things(std::string(argv[3]) + ".obj"), {}};
+        for (size_t t = first + 1; t < std::min(log.size(), s.things.size()) && log[t].actor_at; ++t) s.tick(t);
+        std::printf("follower ticks %d, %d differ; %d joined, %d left, %d swaps\n", s.ticks, s.wrong, s.joined, s.left, s.swaps);
+        return s.wrong != 0;
+    }
     if (argc > 5 && std::string(argv[5]) == "--fight") {
         Fight f{assets, machine, scene, motions, log, load_things(std::string(argv[3]) + ".obj"), {}};
         f.immune = std::all_of(log.begin() + long(first), log.end(), [&](const Record& r) { return !r.actor_at || r.i32(0x8c) == log[first].i32(0x8c); });

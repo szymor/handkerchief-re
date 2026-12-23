@@ -58,6 +58,7 @@ public:
     // camera is at camera_x, camera_y.
     void draw_sprite(Canvas& canvas, int camera_x, int camera_y, uint32_t frame, uint32_t base, int x, int y);
     void update();  // once per tick
+    void update_ground();  // part of update(): ground that a switch removes or brings (0x42c015)
     void step_weather();  // part of update(): changes wind and rain as time passes (0x4407a4)
     void set_conditions(const Conditions& c);
 
@@ -66,8 +67,9 @@ public:
     int sky_number() const;
     void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
     const Level& level() const { return level_; }
-    // Weather goes on as it was in the level the player came from.
-    void continue_weather(const Scene& from);
+    // Weather and switches stay as they were in the level the player came from.
+    void continue_from(const Scene& from);
+    void set_switch(const std::string& name, int value) { switches_[name] = value; }
     // The first exit or placed item there that a player may use (0x42a226).
     // `switched`: the player pressed the switch key.
     const Object* usable(const Rect& who, bool switched, bool right) const;
@@ -115,6 +117,8 @@ private:
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;
     std::set<const Object*> taken_;
+    std::map<std::string, int> switches_;
+    std::vector<std::pair<const Object*, bool>> ground_;  // CEarthRock, and whether it is there
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
 };

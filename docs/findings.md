@@ -380,8 +380,14 @@ speed. They bounce off ceilings and once off a wall, and explode on floors and
 characters. In water they do not explode. The explosion (`0x416f82`, data at weapon
 +0x4c) hurts one opponent touching it per tick, for 9 ticks. On a direct hit it is
 centred between grenade and target.
-- A bomber uses its pistol (+0xd8) only while crouching, and keeps a distance of
-  180 pixels instead of 80 (`0x42f8d2`).
+- An enemy bomber never uses its pistol (`0x42f98c`); it keeps a distance of 180
+  pixels instead of 80 (`0x42f8d2`). The pistol is only lent to the player, by a
+  bomber that crouches or has no grenades left.
+- A weapon's +0x20 is an effect left behind at every step, such as the red trail of
+  a bomb that turns enemies (`0x428235`).
+
+**The dead stay** (`0x4254d2`): the last 31 enemies and 15 of the player's side keep
+falling and are drawn behind everyone. Ghosts leave only a rising soul (`0x4932e0`).
 
 **Wind and rain change with time** (`0x4407a4`). Wind strength runs 0 1 2 1 0 1 2 1,
 to the left in the first half and to the right in the second. Each step lasts up to
@@ -414,10 +420,53 @@ projectiles and explosions.
 
 - The other four recordings were made with an immune player, so their health was
   not compared.
-- Never seen in a recording: a bomber using its pistol, poison, cold, rain, and
-  explosions hurting enemies.
+- Never seen in a recording: poison, cold, rain, and explosions hurting enemies.
 - Checked by eye only: flashes, smoke, the halo, and how sounds are placed.
-- Not checked against the original: a whole fight running freely in the port.
+- For the game running freely instead of tick by tick, see the next section.
+
+### The squad
+Up to five soldiers and ghosts follow the player. They sit in the player's own list of
+children, so each function runs for the player and then for each follower (`0x4196af`).
+
+- **Following** (`0x418e47`): everyone keeps a ring of 10 footsteps {x, y, jumped,
+  pose, facing} at +0xdc. Each follower walks to the oldest step of the one before it,
+  not of the player. +0xe0 is how many steps it stays behind (definition +0x14: on
+  land, in water, on a ladder), +0xe4 and +0xe8 the write and read position. When the
+  one ahead stops, the row closes up to definition +0x20 steps (+0xec, +0xf0). A new
+  character starts as if it had stood still for a while (`0x417f6c`).
+- **Joining:** touching a waiting soldier (`0x4251a2`) or a ghost. The first `Master0`
+  item sets the switch `nurse` to 2: ghosts appear, and a rock (`CEarthRock`, `0x42c015`)
+  vanishes. A ghost stays for 749 ticks (`0x4394bd`).
+- **Bombs that turn enemies** (`0x482590`, fully charged `0x48260c`): holding the key
+  charges 0x20000 per tick up to 0x140000. A soldier that is hit joins at once if there
+  is room, else it waits 125 ticks and then becomes an enemy again.
+- **Weapons:** the first follower lends its weapon and ammunition (`0x41e631`,
+  `0x41e67f`). The swap key sends it to the end of the row (`0x41d7d2`), where it
+  walks on from the place where it stood.
+- **Harm** goes to the last follower (`0x41cfaa`). A pond hurts the group once per tick:
+  the first one hurt sets +0x10c bit 0x20000, which the others copy from their leader.
+- **Items:** only the player can touch them. Health and ammunition then go down the row;
+  each takes what it can use (`0x42e3f1`, `0x42fa7d`, `0x43007e`).
+- **Exits:** everyone arrives at the same point (`0x41d239`); then only the player is
+  moved away from the edge.
+- Drawn from the last to the first, with the player on top (`0x412cac`).
+
+**Check:** `hdktrace GAME_DIR a0 LOG FIRST_TICK --squad` compares every follower tick by
+tick. The whole game was also started from the original's state at tick 612 and then left
+to run with only the recorded keys and random position:
+
+| Recordings | Compared | Differences |
+|---|---|---|
+| Follower ticks, four recordings | 10,408 | 0 |
+| Free run, player immune, two recordings | 1,987 ticks each | 0 |
+| Free run until the player dies | 1,122 ticks | 0 |
+
+- The free run compares position, health and picture of the player, followers and
+  enemies, and the followers' ammunition. Of items, waiting soldiers and shots it
+  compares only the number.
+- A ghost taken through two exits matched as well.
+- The squads had ghosts, gunners and a bomber. No soldier ever had to wait for room, so
+  waiting and turning back come from the code alone.
 
 ### Items
 - An item is {frame, frame at rest, kind, amount, bounce sound, pick-up sound}; the
@@ -433,9 +482,9 @@ projectiles and explosions.
   (`0x439af8`).
 - Placed items (`CGimkItem`) are 16x16 boxes centred on their position and are taken
   like doors are used, before the player moves.
-- `Master0` also brings a ghost that follows the player (not ported yet).
 - Farce scenes and vending machines take random numbers every tick, before the
   enemies. Until they are ported the random position differs from the original's.
+  In `a0` the burnt house (`0x4444fb`) takes one number, or three when it smokes.
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is
@@ -445,7 +494,9 @@ projectiles and explosions.
 - An exit (`0x42a917`) names a level relative to the current one (`0x426457`): `?`
   keeps a letter, `+` and `-` take the next or previous one, `_` skips to the next
   underscore, nothing means the same level. `kind` bit 0 keeps the sideways and bit 1
-  the vertical distance to the exit. The walking animation starts anew in a new level.
+  the vertical distance to the exit. Everyone is put
+  into the standing pose at the same step of the animation (`0x415b50`), so a walk starts
+  anew.
 - Levels left behind keep their enemies and taken items. Weather goes on.
 - The first visit to each part of a world's day (`0x45525d`; the digit in the level's
   name) is announced: 75 ticks of black, 50 of them with the text, a jingle (0x5f or
@@ -457,6 +508,9 @@ projectiles and explosions.
 - The health bar (`0x4140ec`) is one pixel per 1/65536 health unit, plus a border. A
   newly gained maximum blinks for 125 ticks. Poison, cold and heat change its colour
   (`0x41e6bb`).
+- A follower's row has its name plate (definition +0xe4), a small picture (+0xe8, or
+  another one when hit: `0x42e388`, ghosts `0x4395c1`), health and ammunition. An arrow
+  marks the one that lends its weapon.
 - The screen on the right (`0x4357f9`) shows the world's emblem from `0x489bd0`, or
   noise when hit or changed; below it the money, seven digits.
 

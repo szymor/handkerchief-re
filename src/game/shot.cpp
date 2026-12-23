@@ -19,6 +19,7 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
     w.h = int16_t(exe.u32(va + 0x16));
     w.wall_effect = exe.u32(va + 0x2c);
     w.smoke = exe.u32(va + 0x44);
+    w.tail = exe.u32(va + 0x20);
     if (const uint32_t blast = exe.u32(va + 0x4c)) {
         w.explodes = true;
         w.blast_kind = exe.u32(blast + 4);
