@@ -1,0 +1,10 @@
+# Original game data: never commit. Checksums are in docs/original-files.sha256
+/Handkerchief FULL/
+
+# Captures contain original artwork
+/reference/*.mkv
+/reference/*.png
+
+# Local analysis: Ghidra project, decompiler output, extracted data
+/work/
+/build/

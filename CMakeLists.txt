@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.20)
+project(handkerchief CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+add_compile_options(-Wall -Wextra -Wconversion)
+
+# No SDL in the layers below.
+add_library(formats STATIC src/formats/bytes.cpp src/formats/bmp.cpp src/formats/exe.cpp src/formats/level.cpp
+            src/formats/save.cpp)
+target_include_directories(formats PUBLIC src)
+
+add_executable(hdkcheck src/tools/hdkcheck.cpp)
+target_link_libraries(hdkcheck PRIVATE formats)
+
+add_library(game STATIC src/game/canvas.cpp src/game/scene.cpp)
+target_link_libraries(game PUBLIC formats)
+
+find_package(SDL3 REQUIRED CONFIG)
+add_executable(hdkview src/tools/hdkview.cpp)
+target_link_libraries(hdkview PRIVATE game SDL3::SDL3)

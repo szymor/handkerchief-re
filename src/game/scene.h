@@ -1,0 +1,90 @@
+// Draws a level in the state it has when it is first entered.
+// No player, enemies or HUD yet; those belong to later milestones.
+#pragma once
+#include <array>
+
+#include "formats/level.h"
+#include "game/canvas.h"
+
+namespace hdk {
+
+// Sprite sheets, their rectangle tables and the shared palette.
+class Assets {
+public:
+    explicit Assets(const std::filesystem::path& game_dir);
+    void load_sky(int number);  // 0-4; 4 is the special sky of world J
+
+    std::filesystem::path root;
+    Exe exe;
+    std::array<Bitmap, 11> sheets;
+    std::array<std::vector<Rect16>, 11> rects;
+    Bitmap sky;
+    std::vector<Rect16> sky_rects;
+    std::array<Color, 256> palette{};
+};
+
+enum Layer : unsigned { kSky = 1, kVista = 2, kStage = 4, kGimk = 8, kExit = 16, kItem = 32, kFront = 64, kAllLayers = 127 };
+
+// Values of the global switches that change the scenery (0, 1 or 2).
+struct Conditions {
+    int time = 0, weather = 0, rain = 0, wind = 0, wind_dir = 0;
+};
+
+// The values a level starts with in single-player (0x440da9, 0x440e9e).
+Conditions start_conditions(const Level& level);
+
+class Scene {
+public:
+    Scene(Assets& assets, Level level);
+
+    // Draws the part of the level whose top left corner is at x, y into the
+    // canvas's drawing area.
+    void draw(Canvas& canvas, int x, int y, unsigned layers = kAllLayers);
+    void step_animation();  // once per drawn frame, 0x40da89
+    void set_conditions(const Conditions& c);
+
+    int width() const { return int(level_.rock.width) * 4; }
+    int height() const { return int(level_.rock.height) * 4; }
+    int sky_number() const;
+    void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
+    const Level& level() const { return level_; }
+    // Names in the level that have no entry in HDKWIN.exe.
+    const std::vector<std::string>& problems() const { return problems_; }
+
+private:
+    struct View {
+        Canvas& canvas;
+        int x, y;
+    };
+    struct Look {  // what an object shows
+        bool visible = true;
+        uint32_t base = 0;
+        const Frame* frame = nullptr;
+    };
+    void prepare(const Object& o);
+    void step_sky();
+    void draw_tree(const View& v, const Object& o);
+    void draw_children(const View& v, const Object& o);
+    void draw_frame(const View& v, const Frame& frame, uint32_t base, int x, int y);
+    void draw_tile(const View& v, uint32_t id, int x, int y);
+    void draw_pole(const View& v, const Object& o);
+    void draw_pond(const View& v, const Object& o);
+    void draw_sky(Canvas& canvas, int level_y);
+    Look look(const Object& o);
+    const Frame& frame_at(uint32_t va);
+    uint32_t definition(const Object& o, uint32_t table);
+    int switch_value(const std::string& name) const;
+    std::optional<int> height_value(const std::string& name) const;
+    bool condition(uint32_t flags, const std::string& name) const;
+
+    Assets& assets_;
+    Level level_;
+    Conditions conditions_;
+    std::map<uint32_t, Frame> frames_;
+    std::vector<std::string> problems_;
+    std::array<int, 64> animation_{};
+    uint32_t frame_count_ = 0;
+    int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
+};
+
+}  // namespace hdk

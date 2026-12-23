@@ -1,0 +1,362 @@
+#include "game/scene.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace hdk {
+
+namespace {
+
+// Name tables in HDKWIN.exe.
+constexpr uint32_t kExitDefs = 0x47c360, kPondDefs = 0x47c658, kItemDefs = 0x47fcd8, kBillboardDefs = 0x485fc8,
+                   kPlateDefs = 0x486040, kFarceDefs = 0x4862a0, kSwitchDefs = 0x4862d0, kMapKeyDefs = 0x4864c8,
+                   kTrapDefs = 0x486f98, kVendingDefs = 0x487160, kZeppelinDefs = 0x487eb0;
+constexpr uint32_t kNetBillboardFrames = 0x486020, kNumberPlates = 0x496480;
+constexpr uint32_t kPoleTwoUnits = 0x491a88, kPoleOneUnit = 0x491ab0;
+
+constexpr const char* kNoSwitch = "def";
+constexpr uint32_t kStateMask = 0xc0000000, kState1 = 0x40000000, kState3 = 0xc0000000;
+
+// Heights that named level switches have before anything is operated. Set by the
+// constructors of the global, stage and solo switch lists.
+const std::map<std::string, int> kStartHeights = {
+    {"wind_40a", 0x50},   {"wind_60a", 0x78},   {"wind_80a", 0xa0},   {"windLR_40a", 0x28}, {"windLR_40z", 0x28},
+    {"windLR_60a", 0x3c}, {"windLR_60z", 0x3c}, {"windLR_80a", 0x50}, {"windLR_80z", 0x50}, {"skey80a", 0xa0},
+    {"skey120a", 0xf0},   {"skey160a", 0x140},  {"tmp80l", 0xa0},     {"tmp80m", 0x50},     {"tmp80mm", 0x50},
+    {"tmp80hh", 0xa0},    {"f_key40z", 0xa0},   {"f_key80z", 0xa0},   {"f_key160z", 0x140}, {"f_clear40z", 0xa0},
+    {"f_clear80z", 0xa0}, {"f_clear160z", 0x140}};
+
+}  // namespace
+
+Assets::Assets(const std::filesystem::path& game_dir) : root(game_dir), exe(find_nocase(game_dir, "HDKWIN.exe"))
+{
+    // Order and rectangle tables from 0x451968.
+    static const struct {
+        const char* file;
+        uint32_t rects;
+    } kSheets[11] = {{"SYS00", 0x48a3d8}, {"MPE00", 0x48aff8}, {"MAPa0", 0x48b7a8}, {"MAPb0", 0x48ce08},
+                     {"EFF00", 0x48d120}, {"CHRa0", 0x48e070}, {"CHRb0", 0x48f700}, {"CHRc0", 0x490bb0},
+                     {"CHRd0", 0x4911d0}, {"CHRd0", 0x4913b8}, {"CON00", 0x4915c0}};
+    for (size_t i = 0; i < sheets.size(); ++i) {
+        sheets[i] = load_bmp(find_nocase(root, std::string("Bitmap/Hdk") + kSheets[i].file + ".bmp"));
+        rects[i] = exe.rects(kSheets[i].rects);
+    }
+    sky_rects = exe.rects(0x491598);
+    std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.begin());
+}
+
+void Assets::load_sky(int number)
+{
+    char name[32];
+    std::snprintf(name, sizeof name, "Bitmap/HdkSKY%02d.bmp", number);
+    sky = load_bmp(find_nocase(root, name));
+    // Normal skies move index 0-15 to 0xe6-0xf5. The special one keeps index 0
+    // as the transparent colour and moves 1-15 to 0xe6-0xf4 (0x40e294).
+    const bool special = number == 4;
+    for (uint8_t& p : sky.pixels) p = special ? uint8_t(p ? 0xe5 + p : 0) : uint8_t(0xe6 + p);
+    for (size_t i = special ? 1 : 0; i < std::min<size_t>(16, sky.palette.size()); ++i)
+        palette[(special ? 0xe5 : 0xe6) + i] = sky.palette[i];
+}
+
+Conditions start_conditions(const Level& level)
+{
+    Conditions c;
+    // The digit in the level name is the time of day.
+    if (level.name.size() > 1 && level.name[1] >= '0' && level.name[1] <= '2') c.time = level.name[1] - '0';
+    if (c.time == 2) c.weather = 1;
+    if (level.stage_flags & 1) c.weather = level.stage_flags >> 1 & 1;
+    if (level.stage_flags & 0x10) c.wind = level.stage_flags >> 5 & 1;
+    return c;
+}
+
+Scene::Scene(Assets& assets, Level level) : assets_(assets), level_(std::move(level))
+{
+    for (const Object* o : {&level_.vista, &level_.stage, &level_.front, &level_.gimk, &level_.exits, &level_.items})
+        prepare(*o);
+    set_conditions(start_conditions(level_));
+    step_animation();
+}
+
+void Scene::set_conditions(const Conditions& c)
+{
+    conditions_ = c;
+    assets_.load_sky(sky_number());
+}
+
+// 0x42610a with the world number from 0x4263ec.
+int Scene::sky_number() const
+{
+    static const int kSky[8] = {0, 1, 2, 2, 3, 3, 4, 4};
+    const char first = level_.name.empty() ? 'a' : level_.name[0];
+    const int world = first < 'a' ? first - 'A' : first - 'a';
+    const int time = world == 9 ? 3 : conditions_.time;
+    return kSky[std::clamp(time * 2 + conditions_.weather, 0, 7)];
+}
+
+void Scene::step_sky()  // 0x4479b7, in 1/65536 pixels per drawn frame
+{
+    int target = conditions_.wind == 0 ? 0 : conditions_.wind == 2 ? 0x10000 : 0x8000;
+    if (conditions_.wind_dir == 1) target = -target;
+    sky_speed_ = sky_speed_ < target ? std::min(sky_speed_ + 0x28f, target) : std::max(sky_speed_ - 0x28f, target);
+    const int moved = sky_fraction_ + sky_speed_;
+    sky_x_ += moved >> 16;
+    sky_fraction_ = moved & 0xffff;
+    if (sky_x_ > 640) sky_x_ -= 640;
+    if (sky_x_ < 0) sky_x_ += 640;
+}
+
+void Scene::step_animation()  // 0x40da89
+{
+    step_sky();
+    ++frame_count_;
+    int* table = animation_.data();
+    for (int speed = 0; speed < 4; ++speed) {
+        if (frame_count_ & ((1u << speed) - 1)) continue;
+        int* row = table + speed * 4;
+        const int phase = int(frame_count_ >> speed & 3);
+        row[0] = phase == 3 ? 1 : phase;
+        for (int i = 1; i < 4; ++i) row[i] = row[i] >= i ? 0 : row[i] + 1;
+    }
+    table[0] = 0;
+    // The wind switch sets the speed of the other three channels: 0 stops them,
+    // 1 is normal, 2 is double speed. Channels 2 and 3 also need the matching
+    // wind direction (0x440c08).
+    for (int channel = 1; channel < 4; ++channel) {
+        const int speed = channel == 1 || conditions_.wind_dir == channel - 1 ? conditions_.wind : 0;
+        for (int i = 0; i < 16; ++i) table[channel * 16 + i] = speed == 0 ? 0 : table[speed == 2 && i >= 4 ? i - 4 : i];
+    }
+}
+
+const Frame& Scene::frame_at(uint32_t va)
+{
+    auto it = frames_.find(va);
+    if (it == frames_.end()) it = frames_.emplace(va, assets_.exe.frame(va)).first;
+    return it->second;
+}
+
+uint32_t Scene::definition(const Object& o, uint32_t table)
+{
+    const std::string& name = o.text.at("def");
+    if (name == "NULL") return 0;  // the default name at 0x47b390: nothing to show
+    if (const auto value = assets_.exe.lookup(table, name)) return *value;
+    const std::string text = o.cls + ": unknown name " + name;
+    if (std::find(problems_.begin(), problems_.end(), text) == problems_.end()) problems_.push_back(text);
+    return 0;
+}
+
+void Scene::prepare(const Object& o)
+{
+    look(o);
+    if (o.cls == "CPond") definition(o, kPondDefs);
+    for (const Object& c : o.children) prepare(c);
+}
+
+int Scene::switch_value(const std::string& name) const
+{
+    if (name == "rain") return conditions_.rain;
+    if (name == "wind") return conditions_.wind;
+    if (name == "windLR") return conditions_.wind_dir;
+    if (name == "time") return conditions_.time;
+    if (name == "weather") return conditions_.weather;
+    return 0;
+}
+
+std::optional<int> Scene::height_value(const std::string& name) const
+{
+    for (const HeightBase& h : level_.heights)
+        if (h.name == name) {
+            const auto it = kStartHeights.find(name);
+            return h.y + (it == kStartHeights.end() ? 0 : it->second);
+        }
+    return {};
+}
+
+// 0x42970e: every test named in the flags must pass. Bit 23 inverts.
+bool Scene::condition(uint32_t flags, const std::string& name) const
+{
+    const bool invert = flags >> 23 & 1;
+    const auto fails = [&](int shift, int value) {
+        return (flags >> shift & 7) && (value < 3 && (flags >> shift >> value & 1)) == invert;
+    };
+    const bool failed = (name != kNoSwitch && fails(0, switch_value(name))) || fails(4, conditions_.rain) || fails(8, conditions_.wind) ||
+                        ((flags & 0x700) && conditions_.wind && fails(12, conditions_.wind));
+    return failed == invert;
+}
+
+Scene::Look Scene::look(const Object& o)
+{
+    Look l;
+    l.base = o.base;
+    l.frame = &o.tiles;
+    const auto state = [&](uint32_t s) { l.base = (l.base & ~kStateMask) | s; };
+    const auto indirect = [&](uint32_t table, uint32_t offset) {
+        const uint32_t def = definition(o, table);
+        l.frame = &frame_at(def ? assets_.exe.u32(def + offset) : 0);
+    };
+    if (o.cls == "CCover") {  // 0x42b739
+        state(kState1);
+    } else if (o.cls == "CEarthFlug") {  // 0x42baba
+        if (o.text.at("switch") != kNoSwitch) state(uint32_t(switch_value(o.text.at("switch")) + 1) << 30);
+    } else if (o.cls == "CEarthRock") {
+        state(condition(uint32_t(o.num.at("condition")), o.text.at("switch")) ? kState3 : kState1);
+    } else if (o.cls == "CPlate") {
+        l.frame = &frame_at(definition(o, kPlateDefs));
+    } else if (o.cls == "CNumPlate") {  // 0x42642e
+        const std::string& n = level_.name;
+        const int number = n.size() < 4 ? 0 : n[3] < 'a' ? n[3] - 0x2f : n[3] - 0x60;
+        l.frame = &frame_at(kNumberPlates + uint32_t(number) * 0x24);
+    } else if (o.cls == "CExitFlg") {  // 0x42afaf
+        l.frame = &frame_at(definition(o, kExitDefs));
+        state(condition(uint32_t(o.num.at("condition")), o.text.at("switch")) ? 0x80000000u : kState1);
+    } else if (o.cls == "CBillboard") {  // 0x4424c9
+        indirect(kBillboardDefs, 4);
+    } else if (o.cls == "CBillNet") {
+        l.frame = &frame_at(assets_.exe.u32(kNetBillboardFrames));
+    } else if (o.cls == "CFarce") {  // 0x444b00
+        indirect(kFarceDefs, 0x1c);
+    } else if (o.cls == "CGimkItem") {
+        indirect(kItemDefs, 0);
+    } else if (o.cls == "CGimkSW") {  // 0x4455b0
+        l.frame = &frame_at(definition(o, kSwitchDefs));
+        const int v = switch_value(o.text.at("switch"));
+        state(v == 2 ? kState3 : v ? 0x80000000u : kState1);
+    } else if (o.cls == "CMapKey") {  // 0x4478ba
+        indirect(kMapKeyDefs, 4);
+        const int v = switch_value(o.text.at("switch"));
+        state(o.num.at("hideWhen") >> v & 1 ? kState3 : kState1);
+    } else if (o.cls == "CTrap") {  // 0x44968a
+        indirect(kTrapDefs, 0x18);
+        state(kState1);
+    } else if (o.cls == "CVending") {  // 0x44a635
+        indirect(kVendingDefs, 8);
+        state(kState1);
+    } else if (o.cls == "CZeppelin") {  // 0x44c13e
+        indirect(kZeppelinDefs, 0x18);
+    }
+    return l;
+}
+
+void Scene::draw_tile(const View& v, uint32_t id, int x, int y)  // 0x408c75
+{
+    const size_t sheet = id >> 26 & 15, index = id & 0x7fff;
+    if (sheet >= assets_.sheets.size() || index >= assets_.rects[sheet].size()) return;
+    v.canvas.blit(assets_.sheets[sheet], assets_.rects[sheet][index], x, y, id & 0x8000);
+}
+
+void Scene::draw_frame(const View& v, const Frame& frame, uint32_t base, int x, int y)  // 0x40953c
+{
+    for (const Tile& t : frame) {
+        if ((t.id & kStateMask) && (t.id & kStateMask) != (base & kStateMask)) continue;
+        const uint32_t id = t.id + base;
+        draw_tile(v, id + uint32_t(animation_[id >> 16 & 63]), v.x + x + t.dx, v.y + y + t.dy);
+    }
+}
+
+void Scene::draw_pole(const View& v, const Object& o)  // 0x4421b8, 0x4428ca
+{
+    const Frame& two = frame_at(kPoleTwoUnits);
+    if (two.empty()) return;
+    const int step = assets_.rects[two[0].id >> 26 & 15].at(two[0].id & 0x7fff).h;
+    int y = o.y;
+    const int units = o.num.at("height");
+    for (int n = units >> 1; n > 0; --n, y += step) draw_frame(v, two, 0, o.x, y);
+    if (units & 1) draw_frame(v, frame_at(kPoleOneUnit), 0, o.x, y);
+}
+
+void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
+{
+    const uint32_t def = definition(o, kPondDefs);
+    const int w = int(o.grid.width), h = int(o.grid.height);
+    if (!def || o.grid.cells.empty()) return;
+    const Exe& exe = assets_.exe;
+    const int left = v.x + o.x + o.rect[0], top = v.y + o.y + o.rect[1], bottom = o.y + o.rect[3];
+
+    int depth = 0;  // in units of 4 pixels
+    if (const auto level = height_value(o.text.at("switch"))) depth = std::max(0, (bottom - *level) >> 2);
+    depth = std::min(depth, h * 10 - 1);
+
+    const uint32_t colors = def + (conditions_.wind ? 0x20 : 0x10);
+    const uint32_t surface_id = exe.u32(colors), full_id = exe.u32(def + 8);
+    const size_t sheet = surface_id >> 26 & 15;
+    const auto rect = [&](uint32_t id) {
+        Rect16 r = assets_.rects[id >> 26 & 15].at(id & 0x7fff);
+        r.w = r.h = 40;
+        return r;
+    };
+    Rect16 surface = rect(surface_id);
+    const uint32_t step = exe.u32(colors + 4) * 16 + exe.u32(colors + 8) * 4 + exe.u32(colors + 12);
+    surface.x = int16_t(surface.x + animation_[step & 63] * 40);
+    const Rect16 full = rect(full_id);
+    const auto put = [&](int col, int y, Rect16 r) { v.canvas.blit(assets_.sheets[sheet], r, left + col * 40, y, true); };
+
+    const int partial = h - depth / 10 - 1;  // row that holds the water surface
+    for (int row = 0; row < h; ++row)
+        for (int col = 0; col < w; ++col) {
+            const uint8_t c = o.grid.cells[size_t(row * w + col)];
+            if (c & 0x40) continue;
+            const int y = top + row * 40;
+            if (row <= partial && (c & 4)) put(col, y, c & 8 ? surface : full);  // always filled
+            if (!depth) continue;
+            if (row == partial && (c & 1)) {
+                Rect16 r = surface;
+                r.h = int16_t(depth % 10 * 4 + 4);
+                put(col, y + 40 - r.h, r);
+            } else if (row > partial && (c & 5)) {
+                put(col, y, c & 2 ? surface : full);
+            }
+        }
+}
+
+void Scene::draw_children(const View& v, const Object& o)
+{
+    for (const Object& c : o.children) draw_tree(v, c);
+}
+
+void Scene::draw_tree(const View& v, const Object& o)
+{
+    if (o.cls == "CEarthFluct") {  // 0x42c4dd
+        draw_children(v, o);
+        draw_frame(v, o.tiles, o.base, o.x, height_value(o.text.at("switch")).value_or(0) & ~3);
+        return;
+    }
+    if (o.cls == "CPond") draw_pond(v, o);
+    if (o.cls == "CBillboard" || o.cls == "CBillNet") draw_pole(v, o);
+    const Look l = look(o);
+    if (l.visible) draw_frame(v, *l.frame, l.base, o.x, o.y);
+    draw_children(v, o);
+}
+
+void Scene::draw_sky(Canvas& canvas, int level_y)  // 0x424af8, 0x447929, 0x447a89
+{
+    const auto& r = assets_.sky_rects;
+    const int x = canvas.left;
+    const int y = canvas.top + std::max(-level_y / 8, canvas.bottom - canvas.top - r.at(0).h);
+    if (sky_number() != 4) {
+        canvas.blit(assets_.sky, r.at(0), x + sky_x_, y, false);
+        canvas.blit(assets_.sky, r.at(0), x + sky_x_ - 640, y, false);
+        return;
+    }
+    canvas.fill(x, y, Canvas::kWidth, r.at(1).h, 0);
+    canvas.blit(assets_.sky, r.at(1), x + 400, y, false);
+    for (int left : {x + sky_x_, x + sky_x_ - 640}) {
+        canvas.blit(assets_.sky, r.at(2), left, y, true);
+        canvas.blit(assets_.sky, r.at(3), left, y + r.at(2).h, false);
+    }
+}
+
+// Order from Stage__draw (0x42309e).
+void Scene::draw(Canvas& canvas, int x, int y, unsigned layers)
+{
+    canvas.fill(canvas.left, canvas.top, canvas.right - canvas.left, canvas.bottom - canvas.top, 0);
+    const View v{canvas, canvas.left - x, canvas.top - y};
+    if (layers & kSky) draw_sky(canvas, y);
+    // The background moves at two thirds of the camera's speed.
+    if (layers & kVista) draw_tree({canvas, canvas.left - (x - x / 3), v.y}, level_.vista);
+    if (layers & kStage) draw_tree(v, level_.stage);
+    if (layers & kGimk) draw_tree(v, level_.gimk);
+    if (layers & kExit) draw_tree(v, level_.exits);
+    if (layers & kItem) draw_tree(v, level_.items);
+    if (layers & kFront) draw_tree(v, level_.front);
+}
+
+}  // namespace hdk

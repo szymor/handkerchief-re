@@ -1,0 +1,290 @@
+# Handkerchief: findings
+
+The binary is the source of truth. Footage in `reference/` only helps with
+orientation and spotting mistakes. Every fact here cites an address or data
+file. Anything else belongs under "Not yet traced".
+
+The original game data is not in this repository. Supply your own copy as
+`Handkerchief FULL/` (git-ignored) and check it from the repository root with
+`sha256sum -c docs/original-files.sha256`. Captures in `reference/` are ignored too.
+
+Binary: `Handkerchief FULL/HDKWIN/HDKWIN.exe`, image base `0x400000`
+SHA-256: `da76ca668b49d0754379416a6f4eb324eb1126b4cb079bfb4d93f4e2dbcdc08d`
+
+## Traced in the binary
+
+### Display
+| Fact | Evidence |
+|---|---|
+| Full-screen mode is 640x480 | `SetDisplayMode` arguments at `0x40d66d` |
+| Default depth is 8 bpp; also the fallback if another depth fails | `0x40d267`, `0x40d67f` |
+| Windowed mode draws to a 640x480 off-screen surface | `0x40d73a` |
+| Playfield is x 0..640, y 32..352 (640x320) | rectangle built at `0x452189` |
+| HUD panel starts at y 352 and is 640x128 | `0x434813` |
+
+### Timing
+| Fact | Evidence |
+|---|---|
+| Target rate is 25 frames per second | `0x19` passed to the limiter constructor (`0x421dcc`) at `0x421f94` and `0x453b80`, its only two callers |
+| Frame period is `1000 / rate` ms (40 ms), measured with `GetTickCount` | `0x421e7f` |
+| Limiter busy-waits, then adapts a frame-skip factor when running late | `0x421ec3` |
+| Only the network game lowers the target to 18 when it stays behind | `0x452e6a`, which works on the network session object `0x4ad228` |
+
+### Random numbers
+A 256-byte table at `0x47b148` holds each value 0..255 once. A one-byte index
+is incremented before each read, and the result is sign-extended (`0x40f512`).
+The index is changed elsewhere too (`0x40daa1`), so matching the original
+means matching every consumer.
+
+### Program flow
+Paths below are single-player unless stated.
+
+| Step | Address |
+|---|---|
+| Start-up: window, bitmaps, sprite tables | `0x451629` |
+| Outer loop: title, menu, game | `0x451399` |
+| Single-player loop | `0x455081` |
+| One frame | `0x454908` |
+| Network frame | `0x452e6a` |
+
+Each pass of the loop does this:
+
+1. Handle window messages (`0x40e9f9`).
+2. Wait for the 25 fps limiter (`0x421ec3`).
+3. Read input (`0x414c2a`), then update the world (`0x424c01`) and HUD. When
+   running late this repeats, once per skipped frame, with input read each time.
+   **Frame-skip drops drawing, never simulation.**
+4. Move the camera (`0x411c60`), clamped to the level bounds.
+5. Draw the world (`0x424af8`), then the HUD.
+6. Present (`0x40da89`). This also adds an increasing counter to the random
+   index, so presenting a frame changes later random numbers. Skipped frames do
+   not do this, so exact replay depends on how many frames were drawn.
+
+Drawing is painter's order, back to front: sky, `VISTA`, `STAGE`, objects,
+`FRONT` (`0x42309e`). `VISTA` scrolls horizontally at about two thirds of camera
+speed; the sky's vertical movement is one eighth.
+
+### Classes and objects
+- 151 classes have a `{name, object size}` record; see [class-map.md](class-map.md).
+- Files store class names. The factory at `0x40a2da` looks the name up, creates
+  the object and calls its loader.
+- Game objects form a tree. In the `CGame` table (`0x46e100`) the slots are:
+  +0x08 class record, +0x0c load/save, +0x10 load/save state, +0x14 draw,
+  +0x18 update, +0x1c hit test, +0x28 message, +0x2c bounds.
+
+### Sprites
+- Tile rectangles are `{x, y, w, h}` as 16-bit values, one table per sheet,
+  set up from `0x451968`. Entry 0 can be a 640x480 placeholder. All other
+  entries fit inside their bitmaps.
+- A tile number holds the index in bits 0-14, transparency in bit 15 and the
+  sheet in bits 26-29 (`0x408c75`).
+- Sheets 0-10: SYS00, MPE00, MAPa0, MAPb0, EFF00, CHRa0, CHRb0, CHRc0, CHRd0,
+  CHRd0 again, CON00.
+- A frame is a zero-terminated list of `{tile, dx, dy}` (`0x40953c`).
+- An animation is a list of `{frame, duration}`. 184 named ones are listed at
+  `0x47c81c`. All 717 tile references in them are valid.
+
+### Input
+Defaults are at `0x47b548`, restored by `0x414d49`. Labels come from the
+original's Key Configuration dialog (resource 1492).
+
+| Action | Key | Input bit |
+|---|---|---|
+| Move Up / Down / Left / Right | Arrow keys | 0-3 |
+| Switch & Rotation | Z | 4 |
+| Shoot & Bomb | X | 5 |
+| Turncoat Bomb | C | 6 |
+| Jump | A | 7 |
+| Crouch | S | 8 |
+
+"Move Up to Jump" and "Move Down to Crouch" are both on by default. Bits 14-27
+latch a new press of bits 0-13. A latch stays set until the key is released
+(`0x414c2a`) or the game clears all latches (`0x414ce6`).
+
+### Palette
+Slot settings are written in `0x451629`; palettes load in `0x40f779`, pixels in
+`0x40e294`. The 256 entries are divided like this:
+
+| Entries | Source | Pixel change on load |
+|---|---|---|
+| all | `HdkSYS00` palette, loaded first | none |
+| 0x0b-0xd7 | Gameplay sheets. Their own palettes are ignored | none |
+| 0xd7-0xe5 | HUD (`HdkCON00`, ignored palette) or title logo (`HdkTITLE`, own palette) | HUD none; title index 1-15 becomes 0xd7-0xe5 |
+| 0xe6-0xf5 | Current sky or start-up logo | 16-colour sky index 0-15 becomes 0xe6-0xf5 |
+
+Start-up logos and the special sky 4 (world J) use the title's rule instead: index 0 stays
+0 (transparent) and index 1-15 becomes 0xe6-0xf4.
+
+Check: rebuilding the title palette from `HdkSYS00`, `HdkTITLE` and `HdkSKY00`
+accounts for every pixel of the captured title screen.
+
+**Fades and flashes** never touch pixels, only palette entries. Each present
+(`0x40faf2`) does this per slot:
+
+1. Add a signed red, green and blue offset to the base colours and clamp to 0-255.
+2. Optionally invert, fold bright values (`v > 127` becomes `255 - v`), rotate
+   colours, make grey (average), or swap red and blue, in that order.
+
+While the window is in a menu or paused state, entries 10-245 are shown at one
+third brightness instead.
+
+- In-game effects are timers in `0x43d4ff`, stepped once per simulation tick.
+  They act on entries 0x0b-0xd7 and the sky range. HUD pixels that use those
+  entries change too; only entries outside the ranges stay fixed.
+- Fade to black runs 0 to -255: 8 per tick down to -128, then 16 per tick.
+- Rain (switch `rain`, 0-2) darkens the scene in two steps. Step 1 is (-15,-15,-5) on
+  sprites and (-10,-10,-2) on sky; step 2 is (-20,-20,-10) and (-15,-15,-5).
+- Start-up logos fade by 16 per frame (`0x453f49`, `0x453d70`).
+
+### Animated tiles
+Bits 16-21 of a tile number select a value from a 64-entry table that is added
+to the tile index (`0x4095e1`). The table is advanced in `0x40da89`, once per
+**drawn** frame.
+
+- Bits 16-17: 1, 2, 3 = loop of 2, 3, 4 tiles; 0 = back-and-forth 0,1,2,1
+- Bits 18-19: step every 1, 2, 4 or 8 frames
+- Bits 20-21: channel. Channel 0 always runs. Channels 1-3 can be stopped,
+  normal or double speed; the level sets this near `0x440c08`
+- All six bits zero = not animated
+
+### Gamepad
+Read through the Windows `joyGetPos` call, first device only (`0x4115a3`).
+It is polled continuously, so it can be connected during play.
+
+- An axis counts as pressed past halfway from the centre to the end of travel.
+- Up, down, left, right are masks 1, 2, 4, 8. Button *n* is `0x10 << (n-1)`.
+- Defaults: button 1 = Switch & Rotation, 2 = Shoot & Bomb, 3 = Turncoat Bomb,
+  4 = Jump, 5 = Crouch. Pad and keyboard work at the same time.
+- `joyGetPos` is documented for four buttons only, so button 5 may never have
+  worked. Down also crouches by default.
+- In menus, buttons 1-3 act like Z/X/C and button 10 acts like Enter
+  (`0x4114f9`). There is no pad button for Esc.
+
+### Level files (`System/*.HDK`)
+All 98 files parse as a sequence of ten records:
+
+    u32 length (includes these 4 bytes), name\0, class\0, u8 flags, payload
+
+The records are `FLUG`, `ROCK`, `VISTA`, `STAGE`, `FRONT`, `GIMK`, `EXIT`,
+`ITEM`, `ENEMY` and `OUT`. Loading starts at `0x423f34` and `0x4240f8`.
+
+**`ROCK`** is the collision grid, with one byte per 4x4-pixel cell (`0x40b925`):
+
+    u32 width, u32 height, u8 0, compressed cells
+
+The run-length coding is decoded by `0x40a775`. All 98 grids decode to exactly
+width x height cells with no bytes left over. Cell values found: 0, 1, 2, 4, 8, 16.
+
+Values stored in the files, and how movement (`0x419c4f`, `0x41c892`) uses them:
+
+| Cell | Meaning |
+|---|---|
+| 1 | Solid |
+| 2 | Thin floor: stops a character only from above |
+| 4 | Thin floor that a swimmer in water passes through |
+| 8 | Thin floor that some characters can drop through |
+| 16 | Ladder, one cell wide, normally topped by an 8 |
+
+The game adds more bits while running: 0x20 water (`0x42d506`), 0x40 temporary
+solid such as a vehicle or trap, 0x80 the outline of such a body (`0x41ca5c`).
+Ground that can appear or vanish (`CEarthRock`, `CEarthFluct`) carries its own
+small grid and stamps it into the main one (`0x40c38b`).
+
+**Object records** are trees. An object starts with its class name; every class
+in its inheritance chain then reads one flag byte followed by its own fields.
+The exact order for all 26 classes, with loader addresses, is in
+`src/formats/level.cpp`. The shared `CGame` part (`0x4125e2`) is:
+
+    u8 flags, u32 id
+    flags & 2: i32 x, y
+    flags & 4: i32 left, top, right, bottom (relative to x, y)
+    flags & 8: u32 base, u16 count, count x {u32 tile, i32 dx, i32 dy}
+    flags & 1: u16 count, count x {i16 -1, class name, object}
+
+Most objects name a definition (`vmGluc0`, `fortA0`) that is looked up in a
+table inside `HDKWIN.exe`. All 98 files parse with no bytes left over, and every
+name is found. A few numeric fields of enemy markers and traps have a known size
+but no known purpose yet.
+
+| Record | Contents |
+|---|---|
+| `VISTA` | Background, scrolls at two thirds of the camera's speed |
+| `STAGE`, `FRONT` | Scenery behind and in front of the characters |
+| `GIMK` | Machines, items, signs, traps, airships |
+| `EXIT` | Exits and doors: target level and arrival point |
+| `ITEM` | Empty in all 98 files |
+| `ENEMY` | Invisible markers: leader, follower, vehicle, controller |
+| `OUT` | Invisible, named arrival points |
+| `FLUG` | Up to four named heights with a position, and the start weather |
+
+**Switches** are named values that the scenery reacts to. Plain ones are 0, 1 or
+2: `key`, `clear`, `time`, `weather`, `rain`, `wind`, `windLR`, `skey`, `nurse`,
+`mkey0-2`, `tmp0-2`. Others are moving heights for water and ground (`tmp80l`,
+`w40a`): value plus the y of the same name in `FLUG`. The upper two bits of an
+object's base select which of its tiles show; most classes derive them from a
+switch. The general condition test is `0x42970e`.
+
+**Start conditions:** the digit in the level name is the time of day, or 0 when
+that world is cleared (`0x440da9`). `FLUG` flag bit 0 sets the weather from bit 1,
+and bit 4 sets the wind from bit 5 (`0x440e9e`).
+
+### Drawing a level
+Order (`0x424af8`, `0x42309e`): sky, `VISTA`, `STAGE`, `GIMK`, `EXIT`,
+`ITEM`, characters and effects, `FRONT`.
+
+- Sky number is entry `time * 2 + weather` of {0,1,2,2,3,3,4,4}. World J always
+  uses time 3, which gives sky 4 with its separate moon (`0x42610a`).
+- The sky moves down at an eighth of the camera's speed, and sideways with the
+  wind by up to half a pixel or one pixel per drawn frame (`0x4479b7`).
+- Tile animation channel 1 runs with any wind, 2 and 3 only with `windLR` 1 or 2.
+- Water is drawn in 40x40 cells, with its height in steps of 4 (`0x42cb76`).
+
+**Check on `a0`:** 32 lossless frames of the original, one per second, compared
+with the viewer inside the 640x320 playfield. Where only the player is on screen
+99.8% of pixels are identical (frames 25-32). In the two frames inspected by eye, every difference is the
+player, a vehicle, an effect or the HUD portrait. Camera, wind and animation
+phase were fitted per frame. The footage covers x 498 to 1710 of 6400.
+
+### Save files (`User/UserNN.HDK`)
+Same outer format as levels. Each visited level has four records, for example
+`a0_FLUG_STAGE_0`, `a0_MARK_ENEMY_0`, `a0_GIMK_STAGE_0`, `a0_objects_0`.
+
+- `FLUG_STAGE`: eight plain switches and the heights (`0x4418ca`)
+- `MARK_ENEMY`, `GIMK_STAGE`: a count, then the id and state of each object
+  (`0x429df6`, `0x42a4fb`)
+- `_CGG`: current level name (`0x42478f`). `_MAIN`: progress bytes and the key
+  configuration (`0x4548ae`, `0x414d79`)
+- `_FLUG`: progress per world and all global switches (`0x44cdfb`)
+- `info`: the date text shown in the menu
+- `*_objects`: every live actor. **Not decoded**: these need the actor classes
+
+`src/formats/save.cpp` reads 70 of the 93 records in the sample save completely.
+The other 23 are the `objects` records.
+
+### Tools
+    cmake -S . -B build -G Ninja && cmake --build build
+    build/hdkcheck GAME_DIR              parse all levels
+    build/hdkcheck GAME_DIR SAVE_FILE    check a save
+    build/hdkview GAME_DIR a0            level viewer; run without arguments for keys
+
+## Seen in footage, not yet traced
+- Start-up order: XSIV Games, Opus, ASK, then the title screen
+- Title menu: New Game, Continue, Network, Exit
+- A new game opens with the "Territory 'Gold Fish'" card
+- The player starts with 1000 money and a pistol
+
+## Not yet traced
+- Physics constants and most class fields
+- Purpose of a few numeric fields in `CCastMK` and `CTrap`
+- Live actor records in save files
+- Which run-time objects sit in each layer between `ITEM` and `FRONT`
+- Meaning of most command-line switches (parser at `0x4516ae`)
+
+## Local analysis
+The Ghidra project and decompiler output are in the git-ignored `work/` folder.
+Function names there that were assigned from virtual table position are provisional.
+
+## Notes on running the original
+- It crashes at `0x4108a2` if the display cannot switch to 640x480, because it
+  uses a surface that was never created. Wine's virtual desktop avoids this.
+- `reference/run-original.sh` runs a copy, so your original files stay unmodified.
