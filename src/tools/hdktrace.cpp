@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "game/control.h"
+#include "game/item.h"
 #include "game/scene.h"
 #include "game/shot.h"
 
@@ -147,6 +148,8 @@ struct Fight {
     Armoury armoury{assets.exe};
     int shown = 0, enemies = 0, enemies_wrong = 0, shots = 0, shots_wrong = 0, kills = 0, hits = 0, fired = 0, player_hits = 0, touches = 0, player_wrong = 0;
     int thrown = 0, bounces = 0, burns = 0, blasts = 0, blasts_wrong = 0;
+    int items = 0, items_wrong = 0, dropped = 0, taken = 0;
+    Weapon flight = item_flight(assets.exe);
     bool immune = false;  // the recording was made with HDK_SAFE
 
     static constexpr uint32_t kShotClass = 0x46ed68, kSoldier = 0x470150, kGunner = 0x470250, kBomber = 0x4701d0, kBlastClass = 0x46e608;
@@ -177,6 +180,49 @@ struct Fight {
         s.anim.index = t.i32(0x80);
         s.frame = t.u32(0x44);
         return s;
+    }
+
+    Item item(const Thing& t)
+    {
+        const uint8_t index = machine.level_random_index;
+        Item i(load_item(assets.exe, t.u32(0x74)), flight, {t.i32(0x18), t.i32(0x1c), t.i32(0x20), t.i32(0x24), t.i32(0x28), t.i32(0x2c)}, 1,
+               t.bytes[0x6d], t.i32(0x70), machine);
+        machine.level_random_index = index;
+        i.ball.fraction_x = t.i32(0x54), i.ball.fraction_y = t.i32(0x58);
+        i.ball.vx = t.i32(0x5c), i.ball.vy = t.i32(0x60);
+        i.ball.life = t.i32(0x64);
+        i.ball.wet = t.u32(0x68) & 1;
+        i.ball.rolling = t.u32(0x68) & 2;
+        i.ball.bounced = t.u32(0x68) & 8;
+        i.landed = t.u32(0x68) & 0x80;
+        return i;
+    }
+
+    void compare_items(size_t t, const std::vector<Item>& lying, const std::vector<Thing>& after)
+    {
+        size_t real = 0;
+        for (const Thing& n : after) {
+            if (n.kind != 3) continue;
+            ++real, ++items;
+            const Item r = item(n);
+            const bool found = std::any_of(lying.begin(), lying.end(), [&](const Item& i) {
+                return i.ball.body.x == r.ball.body.x && i.ball.body.y == r.ball.body.y && i.ball.vx == r.ball.vx && i.ball.vy == r.ball.vy &&
+                       i.ball.fraction_x == r.ball.fraction_x && i.ball.fraction_y == r.ball.fraction_y && i.ball.life == r.ball.life &&
+                       i.ball.rolling == r.ball.rolling && i.ball.bounced == r.ball.bounced && i.landed == r.landed && i.frame == n.u32(0x44) &&
+                       i.ball.floor_y == r.ball.floor_y && i.ball.extra_stops == r.ball.extra_stops;
+            });
+            if (found) continue;
+            char text[160];
+            std::snprintf(text, sizeof text, "original item at %d,%d speed %x,%x life %d state %x floor %d,%x: missing", r.ball.body.x, r.ball.body.y,
+                          unsigned(r.ball.vx), unsigned(r.ball.vy), r.ball.life, n.u32(0x68), r.ball.floor_y, r.ball.extra_stops);
+            ++items_wrong, complain(t, text);
+            for (const Item& i : lying) {
+                std::snprintf(text, sizeof text, "   ours at %d,%d speed %x,%x life %d rolling %d landed %d bounced %d floor %d,%x", i.ball.body.x, i.ball.body.y,
+                              unsigned(i.ball.vx), unsigned(i.ball.vy), i.ball.life, i.ball.rolling, i.landed, i.ball.bounced, i.ball.floor_y, i.ball.extra_stops);
+                complain(t, text);
+            }
+        }
+        if (real != lying.size()) ++items_wrong, complain(t, "number of items differs");
     }
 
     // The log does not say which weapon an explosion came from; only grenades
@@ -234,6 +280,14 @@ struct Fight {
         std::vector<Shot> flying[2];
         std::vector<Blast> burning[2];
         const Wind wind{scene.conditions().wind, scene.conditions().wind_dir == 1};
+        std::vector<Item> lying;
+        for (const Thing& o : before)
+            if (o.kind == 3) lying.push_back(item(o));
+        std::erase_if(lying, [&](Item& i) {
+            if (!i.fly(scene.rock(), wind)) return true;
+            if (i.takeable() && player.touches(i.ball.body.rect())) return ++taken, true;
+            return i.land(scene.rock()) == Item::Gone;
+        });
         for (const Thing& o : before)
             if (o.kind == 2 && o.list <= 1 && o.u32(0) == kBlastClass) burning[o.list].push_back(blast(o));
         std::vector<bool> struck(soldiers.size());
@@ -309,6 +363,13 @@ struct Fight {
             if (!same || !a.health) {
                 if (same || a.health) ++enemies_wrong, complain(t, name + std::string(same ? " should live" : " should die"));
                 ++kills;
+                const size_t had = lying.size();
+                // Scenery that is not ported yet also takes random numbers, so
+                // find the position from where the original stood afterwards.
+                for (const Thing& n : after)
+                    if (n.kind == 0) machine.level_random_index = uint8_t(n.u32(0x1c) - 3 * uint32_t(std::abs(a.def().drops_money)));
+                drop_items(assets.exe, flight, a, lying, machine);
+                dropped += int(lying.size() - had);
                 continue;
             }
             std::string d = compare(a, as_record(*same));
@@ -351,6 +412,8 @@ struct Fight {
             }
             if (real != burning[list].size()) ++blasts_wrong, complain(t, "number of explosions differs");
         }
+
+        compare_items(t, lying, after);
 
         // Bullets of soldiers that are not ported yet are left out on both sides.
         for (int list = 0; list < 2; ++list) {
@@ -461,9 +524,10 @@ try {
         f.immune = std::all_of(log.begin() + long(first), log.end(), [&](const Record& r) { return !r.actor_at || r.i32(0x8c) == log[first].i32(0x8c); });
         for (size_t t = 0; t <= first && t < f.things.size(); ++t) f.weather(t);
         for (size_t t = first + 1; t < std::min(log.size(), f.things.size()) && log[t].actor_at; ++t) f.tick(t);
-        std::printf("soldier ticks %d, %d differ; shot ticks %d, %d differ; %d shots fired, %d hits, %d kills; %d thrown, %d bounces, explosion ticks %d, %d differ, burnt %d; player shot %d times, touched %d ticks, health %d differ%s\n", f.enemies, f.enemies_wrong,
-                    f.shots, f.shots_wrong, f.fired, f.hits, f.kills, f.thrown, f.bounces, f.blasts, f.blasts_wrong, f.burns, f.player_hits, f.touches, f.player_wrong, f.immune ? " (immune: not compared)" : "");
-        return f.enemies_wrong || f.shots_wrong || f.blasts_wrong || f.player_wrong;
+        std::printf("soldier ticks %d, %d differ; shot ticks %d, %d differ; %d shots fired, %d hits, %d kills; %d thrown, %d bounces, explosion ticks %d, %d differ, burnt %d; player shot %d times, touched %d ticks, health %d differ%s\n%d dropped, %d taken, item ticks %d, %d differ\n", f.enemies, f.enemies_wrong,
+                    f.shots, f.shots_wrong, f.fired, f.hits, f.kills, f.thrown, f.bounces, f.blasts, f.blasts_wrong, f.burns, f.player_hits, f.touches, f.player_wrong, f.immune ? " (immune: not compared)" : "",
+                    f.dropped, f.taken, f.items, f.items_wrong);
+        return f.enemies_wrong || f.shots_wrong || f.blasts_wrong || f.player_wrong || f.items_wrong;
     }
     run(first, argc < 6);
     std::printf("%d ticks compared, %d differ\n", ticks, wrong);

@@ -45,6 +45,7 @@ enum Result : uint32_t {
 constexpr uint32_t kWantShoot = 1, kWantBomb = 2, kWantBombHeld = 4, kWantJump = 0x20, kWantCrouch = 0x40;
 constexpr uint32_t kLeads = 1, kSpent = 2, kTurnInProgress = 4, kThrowHeld = 0x20, kThrowReady = 0x40, kLookSwapped = 0x400, kWasInWater = 0x800, kPassBodies = 0x2000, kUntouchable = 0xc000;
 // Bits of ActorDef::traits.
+constexpr uint32_t kUsesDoors = 0x20000000;
 constexpr uint32_t kSlowTurn = 0x400000, kFollowsSlope = 0x800000, kCrouches = 0x40000000, kCrouchThrows = 0xc0000;
 
 constexpr int kFullSearch = 0x20;  // how far to look sideways when stuck, in pixels
@@ -109,6 +110,9 @@ ActorDef Motions::actor(uint32_t va) const
     d.armour = exe_.u32(va + 0x40);
     d.weapon = exe_.u32(va + 0xd4);
     d.side_arm = exe_.u32(va + 0xd8);
+    d.drops = exe_.u32(va + 0xdc);
+    d.drops_money = i32(0xe0);
+    d.status_tile = exe_.u32(va + 0xe8);
     d.throw_x = i32(0xac);
     d.throw_y = i32(0xb0);
     for (uint32_t i = 0; i < 24; ++i) d.muzzle[i / 2][i % 2] = i32(0x4c + i * 4);
@@ -204,6 +208,19 @@ Actor::Actor(const Motions& motions, uint32_t definition, int x, int y) : motion
 }
 
 void Actor::set_definition(uint32_t va) { def_ = motions_.actor(va); }
+
+void Actor::place(int x, int y)
+{
+    body.x = x;
+    body.y = y;
+    fall_speed = fraction_x = fraction_y = 0;
+    state = Move::Stand;
+    result = effects = 0;
+    shoot_ticks = throw_ticks = stunned = 0;
+    anim.set = def_.moves[0];
+    anim.select(motions_, right, false);
+    frame = anim.hold(motions_, frame);
+}
 
 void Actor::begin_tick()
 {
@@ -353,10 +370,11 @@ bool Actor::shoot(int dx)
     return true;
 }
 
-// 0x419c4f. Not included yet: following a leader, vehicles and doors, bombs,
-// pushing vehicles, splashes and bubbles.
-bool Actor::move(const Rock& rock, const Decide& decide)
+// 0x419c4f. Not included yet: following a leader, vehicles,
+// pushing them, splashes and bubbles.
+bool Actor::move(const Rock& start, const Decide& decide, const Use& use)
 {
+    std::reference_wrapper<const Rock> rock = start;  // another level's after an exit
     const uint32_t flags = def_.flags, before = result;
     const int rows = body.h >> 2;  // height in cells
     const uint8_t pass = status & kPassBodies ? 0xbf : 0xff;
@@ -426,7 +444,7 @@ bool Actor::move(const Rock& rock, const Decide& decide)
             water = kWaist | (flags & kFloats ? kRise : flags & kSinks ? kSink : 0);
         }
     }
-    if (rock.open_sky(body.x, here.top)) {
+    if (rock.get().open_sky(body.x, here.top)) {
         r |= kOpenSky;
         effects |= 0x100;
     }
@@ -458,6 +476,8 @@ bool Actor::move(const Rock& rock, const Decide& decide)
         }
         if (in & 0x2000000) intent |= 8;
         if (in & 0x4000000) intent |= 0x10;
+        if (use && (def_.traits & kUsesDoors))
+            if (const Rock* now = use()) rock = *now;
         if (!(r & kNoControl)) {
             dx = sign_of(in, kLeft, kRight);
             dy = sign_of(in, kUp, kDown);

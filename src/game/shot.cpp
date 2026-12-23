@@ -40,7 +40,14 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
         w.armour_effect[i] = exe.u32(va + 0x3c + i * 4);
         w.look[i] = exe.u32(va + 0x70 + i * 4);
     }
-    const uint32_t ball = exe.u32(va + 4), dirs = exe.u32(va + 8);
+    load_flight(exe, exe.u32(va + 4), exe.u32(va + 8), w);
+    if (i32(va + 0x60) >= 0) w.life = i32(va + 0x60);
+    return w;
+}
+
+void load_flight(const Exe& exe, uint32_t ball, uint32_t dirs, Weapon& w)
+{
+    const auto i32 = [&](uint32_t at) { return int(exe.u32(at)); };
     w.ball_flags = exe.u32(ball);
     w.drag_x = i32(ball + 4);
     w.drag_y = i32(ball + 8);
@@ -50,7 +57,7 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
     w.gravity = i32(ball + 0x18);
     w.max_fall = i32(ball + 0x1c);
     for (uint32_t i = 0; i < 3; ++i) w.stops[i] = uint8_t(exe.u32(ball + 0x20 + i));
-    w.life = i32(va + 0x60) >= 0 ? i32(va + 0x60) : i32(ball + 0x24);
+    w.life = i32(ball + 0x24);
     // Four stored directions: level, up 14, 27 and 45 degrees; the rest mirror
     // them. The y value is taken along the direction of flight.
     static const int kStored[12] = {0, 1, 1, 2, 2, 3, 0, 1, 1, 2, 2, 3};
@@ -59,7 +66,6 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
         w.speed[slope][0] = i32(dirs + uint32_t(kStored[slope]) * 8);
         w.speed[slope][1] = kSign[slope] * i32(dirs + uint32_t(kStored[slope]) * 8 + 4);
     }
-    return w;
 }
 
 Shot::Shot(const Motions& motions, const Weapon& w, const Launch& from)
@@ -88,7 +94,7 @@ bool Shot::fly(const Rock& rock, const Wind& wind)
     body.x += x >> 16;
     body.y += y >> 16;
 
-    if (!wet && (w.ball_flags & 0x2000) && wind.strength && rock.open_sky(body.x, body.y)) {
+    if (!wet && !rolling && (w.ball_flags & 0x2000) && wind.strength && rock.open_sky(body.x, body.y)) {
         int push = wind.strength == 2 ? 0x4ccc : 0x1999;
         const int lift = w.ball_flags & 0x10000 ? (wind.strength == 2 ? -0x3333 : -0x1999) : 0;
         if (w.ball_flags & 0x8000) push += push / 2;
@@ -96,56 +102,100 @@ bool Shot::fly(const Rock& rock, const Wind& wind)
         vx += wind.left ? -push : push;
     }
     const auto slow = [](int v, int by) { return v < 0 ? std::min(v + by, 0) : std::max(v - by, 0); };
-    vx = slow(vx, wet ? w.wet_drag_x : w.drag_x);
+    const int drag = wet ? w.wet_drag_x : w.drag_x, before = vx;
+    vx = slow(vx, drag);
+    // Some never quite come to rest.
+    if (!vx && (w.ball_flags & 0x1000) && std::abs(before) != drag) vx = before < 0 ? -drag : drag;
     vy = slow(vy, wet ? w.wet_drag_y : w.drag_y);
-    vy = vy < w.max_fall ? vy + w.gravity : w.max_fall;
+    if (!rolling) vy = vy < w.max_fall ? vy + w.gravity : w.max_fall;
     stops_ = vy < w.rising ? w.stops[0] : uint8_t(extra_stops | w.stops[floor_y < body.y ? 2 : 1]);
 
     const Rect r = body.rect();
     return r.left < rock.width() * 4 && r.right > 0 && r.top < rock.height() * 4 && r.bottom > 0;
 }
 
-// Ball flag 0x200 stops at floors but bounces off ceilings and once off a wall.
-// The kinds that roll or bounce on floors (flags 0x100, 0x400) are not ported yet.
-bool Shot::bounce(const Rock& rock)
+// What the flags mean here: 0x100, 0x200, 0x400, 0x800: does not simply stop.
+// 0x200 stops at floors, 0x400 keeps its speed along them, 0x800 stops at walls.
+Shot::Bounce Shot::bounce(const Rock& rock)
 {
-    if (!(weapon->ball_flags & 0x200)) return false;
+    const uint32_t flags = weapon->ball_flags;
+    if (!(flags & 0xf00)) return Stopped;
     const Rect r = body.rect();
     const int need = (r.bottom - r.top) >> 2;
     const uint8_t blocked = uint8_t(weapon->stops[1] | extra_stops);
     const Probe column(rock, {r.left, 0, r.right, r.bottom});
-    const int up = column.climb_up(blocked, need);
+    int up = column.climb_up(blocked, need);
     const bool floor_near = up >= 1 && up <= 3;
-    if (!(column.row_below() & weapon->stops[0]) && vy < weapon->max_fall && !floor_near) {
+    const uint8_t below = column.row_below();
+    if (!(below & weapon->stops[0]) && !rolling && vy < weapon->max_fall && !floor_near) {
         const int down = Probe(rock, {r.left, r.top, r.right, rock.height() * 4}).fit_down(blocked, need);
-        if (down < 0) return false;
+        if (down < 0) return Stopped;
         body.y += down * 4;
         fraction_x = fraction_y = 0;
         bounced = false;
         vy = -vy;
-        return vy >= 0;
+        if (vy < 0) {
+            if (flags & 0x200) return Stopped;
+            vy /= 2;
+        }
+        return Turned;
     }
     fraction_x = fraction_y = 0;
-    if ((up >= 0 && up <= 3) || bounced || (weapon->ball_flags & 0x800) || !vx) return false;
-    if (std::abs(vx) < 0x40000) vx += vx < 0 ? -0x40000 : 0x40000;
-    vx = -vx;
-    return bounced = true;
+    rolling = true;
+    if (up < 0 || up > 3) {  // a wall
+        if (bounced || (flags & 0x800) || !vx) return Stopped;
+        if (std::abs(vx) < 0x40000) vx += vx < 0 ? -0x40000 : 0x40000;
+        vx = -vx;
+        rolling = false;
+        bounced = true;
+        return Turned;
+    }
+    if (flags & 0x200) return Stopped;
+    const bool held = below & blocked;
+    Bounce result = Slid;
+    if (up == 0) {
+        if (!held) {
+            up = -1;
+            rolling = false;
+        }
+        vy = 0;
+    } else {
+        vy = vy / -2;
+        if (weapon->gravity * -4 <= vy) {
+            if (!held) --up;
+            vy = 0;
+        } else {
+            rolling = false;
+            result = Turned;
+        }
+    }
+    body.y -= up * 4;
+    if (!(flags & 0x400)) vx = 0;
+    bounced = false;
+    return result;
 }
 
-Shot::End Shot::land(const Motions& motions, const Rock& rock)
+uint8_t Shot::cells_touched(const Rock& rock) const
 {
     const Rect r = body.rect();
     uint8_t cells = 0;
     for (int row = std::max(r.top, 0) >> 2; row <= (r.bottom - 1) >> 2; ++row)
         for (int column = std::max(r.left, 0) >> 2; column <= (r.right - 1) >> 2; ++column)
             cells = uint8_t(cells | rock.at(column, row));
+    return cells;
+}
+
+Shot::End Shot::land(const Motions& motions, const Rock& rock)
+{
+    const uint8_t cells = cells_touched(rock);
     wet = cells & kWater;
-    const bool touched = cells & stops_;
-    if (touched && !bounce(rock)) return HitWall;
+    Bounce turn = Slid;
+    if ((cells & stops_) || rolling) turn = bounce(rock);
+    if (turn == Stopped) return HitWall;
     if (life && --life == 0) return Expired;
     if (!(weapon->damage_kind & 0x20000) && anim.finished(motions)) return Expired;
     frame = anim.advance(motions, frame);
-    return touched ? Bounced : Flying;
+    return turn == Turned ? Bounced : Flying;
 }
 
 Blast::Blast(const Motions& motions, const Shot& s, int at_x, int at_y)

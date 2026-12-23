@@ -37,14 +37,21 @@ void Machine::present()
     }
 }
 
-void Palette::clear_offsets() { offsets_ = {}; }
+namespace {
+constexpr struct {
+    size_t first, count;
+} kRange[] = {{0x0b, 0xcd}, {0xd7, 0x0f}, {0xe6, 0x10}};  // by Slot
+}  // namespace
+
+void Palette::clear_offsets()
+{
+    offsets_ = {};
+    effects_ = {};
+}
 
 void Palette::offset(Slot slot, int r, int g, int b)
 {
-    static constexpr struct {
-        size_t first, count;
-    } kRange[] = {{0x0b, 0xcd}, {0xd7, 0x0f}, {0xe6, 0x10}};
-    const auto range = kRange[int(slot)];
+    const auto range = kRange[size_t(slot)];
     for (size_t i = range.first; i < range.first + range.count; ++i) {
         offsets_[i][0] += r;
         offsets_[i][1] += g;
@@ -58,6 +65,15 @@ std::array<Color, 256> Palette::shown() const
     const auto add = [](uint8_t c, int d) { return uint8_t(std::clamp(c + d, 0, 255)); };
     for (size_t i = 0; i < out.size(); ++i)
         out[i] = {add(base[i].r, offsets_[i][0]), add(base[i].g, offsets_[i][1]), add(base[i].b, offsets_[i][2])};
+    for (size_t slot = 0; slot < effects_.size(); ++slot)
+        for (size_t i = kRange[slot].first; i < kRange[slot].first + kRange[slot].count; ++i) {
+            Color& c = out[i];
+            const auto solar = [](uint8_t v) { return v > 0x7f ? uint8_t(255 - v) : v; };
+            const uint8_t mean = uint8_t((c.r + c.g + c.b) / 3);
+            if (effects_[slot] == Invert) c = {uint8_t(255 - c.r), uint8_t(255 - c.g), uint8_t(255 - c.b)};
+            if (effects_[slot] == Solarize) c = {solar(c.r), solar(c.g), solar(c.b)};
+            if (effects_[slot] == Grey) c = {mean, mean, mean};
+        }
     return out;
 }
 

@@ -125,6 +125,42 @@ Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), m
     fill_rock(level_.front);
 }
 
+void Scene::continue_weather(const Scene& from)
+{
+    Conditions c = start_conditions(level_);
+    c.rain = from.conditions_.rain;
+    rain_left_ = from.rain_left_, rain_phase_ = from.rain_phase_;
+    if (!(level_.stage_flags & 0x10)) {
+        c.wind = from.conditions_.wind, c.wind_dir = from.conditions_.wind_dir;
+        wind_left_ = from.wind_left_, wind_phase_ = from.wind_phase_;
+    }
+    sky_x_ = from.sky_x_, sky_speed_ = from.sky_speed_, sky_fraction_ = from.sky_fraction_;
+    set_conditions(c);
+}
+
+const Object* Scene::usable(const Rect& who, bool switched, bool right) const
+{
+    const auto fits = [&](const Object& o) {
+        const uint32_t flags = uint32_t(o.num.count("gimk") ? o.num.at("gimk") : 0);
+        if (flags & 0x280000) return false;                     // off, or only for enemies
+        if ((flags & 0x10000) && !switched) return false;       // a door
+        if ((flags & 0x60000) && right == bool(flags & 0x20000)) return false;
+        const Rect r = o.has_rect ? Rect{o.x + o.rect[2], o.y + o.rect[3], o.x + o.rect[2] + o.rect[0], o.y + o.rect[3] + o.rect[1]}
+                                  : Rect{o.x - 8, o.y - 8, o.x + 8, o.y + 8};
+        return r.left < who.right && who.left < r.right && r.top < who.bottom && who.top < r.bottom;
+    };
+    const auto search = [&](const auto& self, const Object& o) -> const Object* {
+        if ((o.cls == "CExit" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
+        for (const Object& c : o.children)
+            if (const Object* found = self(self, c)) return found;
+        return nullptr;
+    };
+    const Object* found = search(search, level_.gimk);
+    return found ? found : search(search, level_.exits);
+}
+
+uint32_t Scene::item_definition(const Object& item) { return definition(item, kItemDefs); }
+
 void Scene::step_weather()
 {
     static constexpr int kStrength[8] = {0, 1, 2, 1, 0, 1, 2, 1}, kDirection[8] = {0, 1, 1, 1, 0, 2, 2, 2};
@@ -272,6 +308,7 @@ Scene::Look Scene::look(const Object& o)
         indirect(kFarceDefs, 0x1c);
     } else if (o.cls == "CGimkItem") {
         indirect(kItemDefs, 0);
+        l.visible = !taken_.count(&o);
     } else if (o.cls == "CGimkSW") {  // 0x4455b0
         l.frame = &frame_at(definition(o, kSwitchDefs));
         const int v = switch_value(o.text.at("switch"));

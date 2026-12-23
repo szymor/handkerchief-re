@@ -1,11 +1,15 @@
 // A running level: the player, the camera and the scenery.
 //
 // Still missing (docs/porting-plan.md, milestone 4): the opening scene, the
-// other enemies, harm from rain, items, HUD, level exits, music.
+// other enemies, weapon changes and followers, harm from rain.
 #pragma once
 #include <list>
+#include <map>
+#include <memory>
 
 #include "game/control.h"
+#include "game/hud.h"
+#include "game/item.h"
 #include "game/scene.h"
 #include "game/shot.h"
 #include "game/sound.h"
@@ -18,9 +22,14 @@ public:
 
     void step(Canvas& canvas, uint32_t buttons);  // one tick
     const Actor& player() const { return player_; }
-    bool over() const { return dead_ticks_ > kDeadTicks; }  // the player died a while ago
+    // The game ends some time after the player's death, sooner with a button.
+    bool over(bool button) const { return dead_ticks_ > (button ? 25 : 250); }
+    int money() const { return money_; }
+    const std::string& level() const { return here_->scene.level().name; }
+    const Conditions& conditions() const { return here_->scene.conditions(); }
+    size_t items() const { return items_.size(); }
     int enemy_state() const;  // for checksums
-    size_t enemies() const { return enemies_.size(); }
+    size_t enemies() const { return here_->enemies.size(); }
     size_t shots() const { return shots_[0].size() + shots_[1].size(); }
     int camera_x() const { return camera_x_; }  // the level position at the top left of the picture
     int camera_y() const { return camera_y_; }
@@ -38,8 +47,22 @@ private:
         bool rises = false;
         int ticks = 0;  // 0: gone after one round
         int fraction_x = 0, fraction_y = 0, vx = 0;
+        bool follows = false;  // the player (CFlashPos)
+    };
+    struct Place {  // a level, kept as it was left
+        Scene scene;
+        std::list<Enemy> enemies;
     };
 
+    Place& load(const std::string& level);
+    void announce();
+    void enter(const std::string& level);
+    const Rock* use();
+    void go_through(const Object& exit);
+    void take(ItemDef item, int amount);
+    void update_items();
+    void draw(Canvas& canvas);
+    void tint();
     void follow();
     void spawn();
     void update_effects();
@@ -59,17 +82,18 @@ private:
     // The picture's place on the screen; HUD bars are above and below (0x40efa7).
     static constexpr int kTop = 32, kViewHeight = 320;
 
-    // Not from the original: what follows the player's death is not ported.
-    static constexpr int kDeadTicks = 50;
-
+    Assets& assets_;
     Machine& machine_;
     SoundQueue& sounds_;
-    Scene scene_;
+    std::map<std::string, std::unique_ptr<Place>> places_;
+    Place* here_;
     Motions motions_;
     Armoury armoury_;
     Actor player_;
     KeyControl keys_;
-    std::list<Enemy> enemies_;
+    Hud hud_;
+    Weapon item_flight_;
+    std::vector<Item> items_;
     std::vector<Shot> shots_[2];  // the enemies', the player's
     std::vector<Blast> blasts_[2];
     std::vector<Effect> effects_;
@@ -77,6 +101,15 @@ private:
     int dead_ticks_ = 0;
     uint32_t held_ = 0;
     int camera_x_ = 0, camera_y_ = 0;
+    int money_ = 1000;
+    int shield_ = 0;       // ticks
+    bool master_ = false;  // has the first Master item
+    std::array<int, 10> progress_{};  // by world: parts of the day already announced
+    int pause_ = 0, banner_ = 0;      // ticks before the level starts, and of its announcement
+    int jingle_ = -1, music_ = -1;    // sounds waiting for the above
+    uint32_t music_handle_ = 0;
+    int fade_ = 0;                    // from black
+    int invert_ = 0, solarize_ = 0;   // ticks of coloured sky after some items
 };
 
 }  // namespace hdk

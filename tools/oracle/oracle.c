@@ -5,7 +5,8 @@
 // Environment:
 //   HDK_SCRIPT  text file, "tick hexmask" per line: held action bits from then on
 //   HDK_LOG     output, one Record per tick; HDK_LOG.obj gets the world, the
-//               enemies (each followed by its controller) and the projectiles
+//               enemies (each followed by its controller), the projectiles, the
+//               dropped items and the level's name
 //   HDK_TICKS   stop after this many ticks
 //   HDK_SAFE    if set, the player cannot die (the original's own -u switch)
 //   HDK_PLACE   "tick x y": moves the player there after that tick
@@ -25,10 +26,10 @@ struct Record {
 };
 
 struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
-    int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile
+    int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile, 3: item, 4: level name
     unsigned at;
 };
-enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94 };
+enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78 };
 
 static struct { int tick; unsigned mask; } script[4096];
 static int script_len, ticks_wanted = 250, tick;
@@ -53,7 +54,7 @@ static void put_list(int kind, int number, const int* list)
         if (kind == 1)
             put(1, number, o, kEnemySize, (void*)o[0x7c / 4], kControlSize);
         else
-            put(2, number, o, kShotSize, 0, 0);
+            put(kind, number, o, kind == 3 ? kItemSize : kShotSize, 0, 0);
     }
 }
 
@@ -137,6 +138,10 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     put_list(1, 0, *(const int**)((const int*)stage[0x60 / 4])[1]);
     const int* shots = (const int*)stage[0x50 / 4];
     for (int i = 0; i < shots[2]; ++i) put_list(2, i, ((const int**)shots[1])[i]);
+    put_list(3, 0, (const int*)stage[0x4c / 4]);
+    char level[16] = {0};
+    strncpy(level, (const char*)stage[0x74 / 4], sizeof level - 1);
+    put(4, 0, level, sizeof level, 0, 0);
     if (++tick >= ticks_wanted) {
         fclose(out);
         fclose(objects);

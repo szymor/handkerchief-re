@@ -34,6 +34,8 @@ struct Weapon {  // for example 0x481498, the pistol
     int speed[12][2] = {};
 };
 Weapon load_weapon(const Exe& exe, uint32_t va);
+// The part of the above that every thrown thing has: CBall definition and speeds.
+void load_flight(const Exe& exe, uint32_t ball, uint32_t speeds, Weapon& w);
 
 // Weapons by address, read when first asked for.
 class Armoury {
@@ -73,6 +75,7 @@ struct Shot {
     int vx = 0, vy = 0;                  // +0x5c
     int life = 0;                        // +0x64
     bool wet = false;                    // +0x68 bit 0
+    bool rolling = false;                // +0x68 bit 1: on a floor
     bool bounced = false;                // +0x68 bit 3: off a wall; the next one stops it
     uint8_t extra_stops = 0;             // +0x6d
     int floor_y = 0;                     // +0x70
@@ -87,7 +90,11 @@ struct Shot {
     bool explodes() const { return weapon->explodes && !(wet && (weapon->flags & 8)); }
 
 private:
-    bool bounce(const Rock& rock);  // 0x4276bc; false: stopped
+    friend struct Item;
+    uint8_t cells_touched(const Rock& rock) const;
+    // 0x4276bc. Stopped: the end; Slid: no change of direction worth a sound.
+    enum Bounce { Stopped, Slid, Turned };
+    Bounce bounce(const Rock& rock);
     uint8_t stops_ = 0;
 };
 

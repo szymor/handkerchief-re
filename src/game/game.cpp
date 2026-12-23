@@ -71,7 +71,11 @@ void Game::tick(uint32_t buttons)
     }
     if (play_) {
         play_->step(canvas_, buttons);
-        if (play_->over()) start_play();
+        if (play_->over(input_.confirm)) {
+            play_.reset();
+            sounds_.stop_all();
+            wait(2, &Game::start_logos);
+        }
         machine_.present();
         return;
     }

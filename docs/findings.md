@@ -308,7 +308,9 @@ The port is `Actor::move`; field offsets are in `src/game/actor.h`.
 
 - Input (`0x414c2a`): 14 held bits, and 14 "pressed just now" bits above them.
   `CCtrlKey` (`0x41f2e5`) turns up into jump and makes down toggle crouching.
-- The player's definition is at `0x480510`: 8 pixels per tick, may step 8 pixels
+- The player has two definitions with the same movement: `0x480608` at the start and
+  `0x480510` after the first `Master0` item (`0x43a8b7`). It starts with half its
+  health (`0x43a647`). The definition gives: 8 pixels per tick, may step 8 pixels
   up or down, box -12,-31 to 12,1. A jump first lifts the body 8 pixels, then
   starts at -8.03 and gains 1.5 pixels per tick, until it reaches the jump speed.
 - Water halves the speed. "Under water" means the upper half of the body is wet.
@@ -321,13 +323,21 @@ The port is `Actor::move`; field offsets are in `src/game/actor.h`.
 - Camera (`0x411c60`): the player's box stays inside x 270-370, y 168-256 on the
   screen. The picture is 640x320, 32 pixels from the top.
 - Effects shake or lead the camera through `0x411d9d` (not ported yet).
-- When the player dies, the game ends 250 ticks later.
+- When the player dies, the game ends 250 ticks later, or after 25 with a button
+  (`0x454908`); it goes on with the logos after two seconds. The picture is grey meanwhile.
 
 **Comparing with the original.** `tools/oracle` runs the original under Wine with
 scripted input, one tick per frame, and logs the player object after every tick.
 `hdktrace GAME_DIR a0 LOG` starts each tick from the original's state and compares
 18 values, among them position, speed, flags and animation; `--run` lets the port
 run on alone. The rig can also move the player to a chosen place (`HDK_PLACE`).
+
+Items, doors and exits were compared the same way: two doors, the exit from `a0` to
+`a0_a`, the `PowerUp0` and the `Master0` item (960 ticks of position, animation, money,
+camera). They agree except for 19 ticks after an enemy, which the replay does not
+line up, hit the player. In four drops (249 item ticks) one value differs once: the
+stored floor height of a coin from a soldier killed while falling. The HUD of a still
+picture is identical in every pixel.
 
 | Recording | Ticks | Differences |
 |---|---|---|
@@ -408,6 +418,47 @@ projectiles and explosions.
   explosions hurting enemies.
 - Checked by eye only: flashes, smoke, the halo, and how sounds are placed.
 - Not checked against the original: a whole fight running freely in the port.
+
+### Items
+- An item is {frame, frame at rest, kind, amount, bounce sound, pick-up sound}; the
+  names are in the list at `0x47fcd8`. Kinds: 0 health, 1-6 weapons and ammunition,
+  8 money, 9 more maximum health, 10 shield, 11 `Master0`, 12 and 13 health with heat
+  or cold, 14 a bomb.
+- The dead leave items (`0x41eb66`): definition +0xe0 is the number of coins (negative:
+  bags), +0xdc another item. They fly like projectiles, with the ball definition
+  `0x47fd90` and speeds at `0x47fe08`. The slope and the additions to both speeds are
+  three consecutive random numbers (`0x426e91`).
+- They bounce on floors with half the speed (`0x4276bc`), lie for 200 ticks in all and
+  then vanish. Caught before touching the ground they are worth half as much again
+  (`0x439af8`).
+- Placed items (`CGimkItem`) are 16x16 boxes centred on their position and are taken
+  like doors are used, before the player moves.
+- `Master0` also brings a ghost that follows the player (not ported yet).
+- Farce scenes and vending machines take random numbers every tick, before the
+  enemies. Until they are ported the random position differs from the original's.
+
+### Exits and entering a level
+- Right after the player's keys are read, the first usable thing at its position is
+  used (`0x4250dc`, `0x42a226`): the `GIMK` tree first, then `EXIT`. Flag 0x10000 needs
+  the switch key (a door), 0x100000 is not for enemies, 0x200000 only for enemies,
+  0x20000 and 0x40000 need a direction.
+- An exit (`0x42a917`) names a level relative to the current one (`0x426457`): `?`
+  keeps a letter, `+` and `-` take the next or previous one, `_` skips to the next
+  underscore, nothing means the same level. `kind` bit 0 keeps the sideways and bit 1
+  the vertical distance to the exit. The walking animation starts anew in a new level.
+- Levels left behind keep their enemies and taken items. Weather goes on.
+- The first visit to each part of a world's day (`0x45525d`; the digit in the level's
+  name) is announced: 75 ticks of black, 50 of them with the text, a jingle (0x5f or
+  0x5d), then music (0x68 or 0x65, none in some levels) and a fade from black (`0x43d4ff`).
+
+### HUD
+- Built at `0x454261`. The bar above is sheet 10 tile 5; the panel is tiles 1, 2 and 4
+  at y 352. Rows for the player and five followers start at 48,358, 20 pixels apart.
+- The health bar (`0x4140ec`) is one pixel per 1/65536 health unit, plus a border. A
+  newly gained maximum blinks for 125 ticks. Poison, cold and heat change its colour
+  (`0x41e6bb`).
+- The screen on the right (`0x4357f9`) shows the world's emblem from `0x489bd0`, or
+  noise when hit or changed; below it the money, seven digits.
 
 ### Sound
 - 105 sounds are listed at `0x4a5ba8` as {number, copies, name, flags}. `copies`

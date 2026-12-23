@@ -45,6 +45,9 @@ struct ActorDef {
     int muzzle[12][2] = {};   // +0x4c: where shots start, by slope; 6-11 are used facing right
     uint32_t look[3] = {};    // +0xbc: tile base standing, with +0x108 bits 4-5 set, dead
     uint32_t moves[3] = {};   // +0xc8: animation sets for the same three
+    uint32_t drops = 0;       // +0xdc: item left behind, address; 0: none
+    int drops_money = 0;      // +0xe0: how many coins; negative: bags
+    uint32_t status_tile = 0; // +0xe8: its picture in the HUD
 };
 
 // Bits of ActorDef::flags as movement uses them.
@@ -162,7 +165,11 @@ public:
     // floor underfoot and what is known of this tick's result, and returns the
     // actions. Returns true if the character stayed where it was.
     using Decide = std::function<uint32_t(uint8_t floor, uint32_t now)>;
-    bool move(const Rock& rock, const Decide& decide);
+    // `use` tries the doors and other things the character stands at. If it went
+    // through one, `use` has moved it and returns the ground it is on now.
+    using Use = std::function<const Rock*()>;
+    bool move(const Rock& rock, const Decide& decide, const Use& use = {});
+    void place(int x, int y);  // 0x41d14e: puts the character there, standing
     // The end of 0x418e47: poison, cold and heat, and the pond it was in if any.
     // Not included: harm from rain.
     void end_tick(const Pond* pond = nullptr);

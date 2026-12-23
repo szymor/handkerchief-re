@@ -2,6 +2,7 @@
 // Characters are drawn by the caller, between the items and the front layer.
 #pragma once
 #include <array>
+#include <set>
 
 #include "formats/level.h"
 #include "game/canvas.h"
@@ -65,6 +66,13 @@ public:
     int sky_number() const;
     void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
     const Level& level() const { return level_; }
+    // Weather goes on as it was in the level the player came from.
+    void continue_weather(const Scene& from);
+    // The first exit or placed item there that a player may use (0x42a226).
+    // `switched`: the player pressed the switch key.
+    const Object* usable(const Rect& who, bool switched, bool right) const;
+    void take(const Object& item) { taken_.insert(&item); }
+    uint32_t item_definition(const Object& item);  // 0 if unknown
     Rock& rock() { return rock_; }
     const Machine& machine() const { return machine_; }
     const Conditions& conditions() const { return conditions_; }
@@ -106,6 +114,7 @@ private:
     Conditions conditions_;
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;
+    std::set<const Object*> taken_;
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
 };

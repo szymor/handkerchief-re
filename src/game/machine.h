@@ -40,10 +40,13 @@ public:
 
     void clear_offsets();                        // 0x40ff95
     void offset(Slot slot, int r, int g, int b);  // 0x40ffce, adds up
+    enum Effect { None, Invert, Solarize, Grey };
+    void effect(Slot slot, Effect e) { effects_[size_t(slot)] = e; }  // until clear_offsets()
     std::array<Color, 256> shown() const;        // 0x40faf2
 
 private:
     std::array<std::array<int, 3>, 256> offsets_{};
+    std::array<Effect, 3> effects_{};
 };
 
 }  // namespace hdk

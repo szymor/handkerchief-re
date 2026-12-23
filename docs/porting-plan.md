@@ -101,7 +101,7 @@ This is the main risk check: can we match the original's movement and enemies?
 - [x] One enemy type with its behaviour (pistol soldier; also the gunner and the bomber)
 - [ ] Title screen squad in place of the stand-in
 - [x] Camera
-- [ ] HUD, items, level exit
+- [x] HUD, items, level exit (rows for followers come with the squad)
 - [ ] Opening scene of a new game
 - [x] Compare player and camera positions tick by tick with the original
 - [x] The same comparison for enemies and projectiles (those ported so far)
@@ -110,9 +110,11 @@ This is the main risk check: can we match the original's movement and enemies?
 player positions as the original, or each difference is explained.
 
 So far New Game opens `a0` with the player, the pistol soldiers, the gunner
-and the bombers. The boss and the ghosts are missing. There is no way out of the level except
-closing the window, and when the player dies the level simply starts again, which
-is a stand-in. Following a leader, vehicles and doors are missing from `Actor::move`.
+and the bombers. The dead leave coins, doors and exits work, and levels keep their
+state when left. After the player's death the game goes back to the logos. The boss
+and the ghosts are missing; the ghost that comes with `Master0` is one of them. Other
+levels can be entered but most of their enemies and machines do not exist yet.
+Following a leader and vehicles are missing from `Actor::move`.
 
 ### 5. Full single-player game
 - [ ] Remaining enemies, vehicles and bosses
