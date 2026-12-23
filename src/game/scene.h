@@ -5,6 +5,7 @@
 
 #include "formats/level.h"
 #include "game/canvas.h"
+#include "game/actor.h"
 #include "game/machine.h"
 #include "game/rock.h"
 
@@ -56,6 +57,7 @@ public:
     // camera is at camera_x, camera_y.
     void draw_sprite(Canvas& canvas, int camera_x, int camera_y, uint32_t frame, uint32_t base, int x, int y);
     void update();  // once per tick
+    void step_weather();  // part of update(): changes wind and rain as time passes (0x4407a4)
     void set_conditions(const Conditions& c);
 
     int width() const { return int(level_.rock.width) * 4; }
@@ -67,6 +69,7 @@ public:
     const Machine& machine() const { return machine_; }
     const Conditions& conditions() const { return conditions_; }
     bool condition(uint32_t flags, const std::string& name) const;  // 0x42970e
+    std::optional<Pond> pond_at(const Rect& r);  // 0x41c877
     // Names in the level that have no entry in HDKWIN.exe.
     const std::vector<std::string>& problems() const { return problems_; }
 
@@ -103,6 +106,7 @@ private:
     Conditions conditions_;
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;
+    int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
 };
 

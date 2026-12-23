@@ -15,7 +15,8 @@ struct Kind {
     const char* name;
     uint32_t def;
 };
-constexpr Kind kKinds[] = {{"CAPistol", 0x47ea50}, {"CAGunner", 0x47ec40}};
+constexpr Kind kKinds[] = {{"CAPistol", 0x47ea50}, {"CAGunner", 0x47ec40}, {"CABomber", 0x47eb48}};
+constexpr uint32_t kBomberDef = 0x47eb48;
 constexpr std::pair<const char*, PostControl::Kind> kControls[] = {
     {"CCtrlArea", PostControl::Area}, {"CCtrlEarth", PostControl::Earth}, {"CCtrlChase", PostControl::Chase}};
 
@@ -53,6 +54,12 @@ void Play::spawn()  // 0x445df3, 0x43dd53
         a.status |= 0x201;
         a.right = m.num.at("flags") & 1;
         a.weapon = armoury_.get(a.def().weapon);
+        if (kind->def == kBomberDef) {  // 0x42f8d2, 0x42f98c
+            a.weapon = armoury_.get(a.def().side_arm);
+            a.bombs = armoury_.get(a.def().weapon);
+            a.shoots_crouched = true;
+            a.reach = 0xb4;
+        }
         PostControl c(control->second, post_of(m));
         enemies_.push_back({int(enemies_.size()), std::move(a), c});
     }
@@ -86,11 +93,9 @@ void Play::update_effects()
 {
     const Wind blow = wind();
     std::erase_if(effects_, [&](Effect& e) {
-        if (!e.ticks) {
-            if (e.anim.finished(motions_)) return true;
-            e.frame = e.anim.advance(motions_, e.frame);
-            return false;
-        }
+        if (!e.ticks && e.anim.finished(motions_)) return true;
+        e.frame = e.anim.advance(motions_, e.frame);
+        if (!e.rises) return false;
         int push = 0;  // 0x416566
         if (blow.strength && scene_.rock().open_sky(e.x, e.y)) push = (blow.strength == 2 ? 0x40000 : 0x18000) * (blow.left ? -1 : 1);
         e.vx = push < e.vx ? std::max(e.vx - 0x4000, push) : std::min(e.vx + 0x4000, push);
@@ -98,29 +103,43 @@ void Play::update_effects()
         e.x += e.fraction_x >> 16;
         e.fraction_x &= 0xffff;
         --e.y;
-        e.frame = e.anim.advance(motions_, e.frame);
-        return --e.ticks == 0;
+        return e.ticks && --e.ticks == 0;
     });
 }
 
 void Play::die(const Actor& who)  // 0x42df5e, without the dropped items
 {
     flash(kRisingSoul, who.body.x, who.body.y - 16);
+    effects_.back().rises = true;
     effects_.back().ticks = 75;
     sound_at(0x49 + (machine_.random() & 1), who.body.x, who.body.y);
 }
 
 void Play::fire(const Actor& who, int list, int owner)
 {
-    if (!who.launched) return;
-    const Launch& l = *who.launched;
-    const Weapon& w = *who.weapon;
-    Shot s(motions_, w, l);
+    if (who.launched) launch(who, *who.launched, *who.weapon, list, owner);
+    if (who.thrown) launch(who, *who.thrown, *who.bombs, list, owner);
+}
+
+void Play::launch(const Actor& who, const Launch& from, const Weapon& w, int list, int owner)
+{
+    Shot s(motions_, w, from);
     s.owner = owner;
     shots_[list].push_back(s);
-    if (!l.wet) flash(w.flash[l.right], l.x, l.y);
+    if (!from.wet) flash(w.flash[from.right], from.x, from.y);
     const bool enemy = who.status & 0x200;
     sound_at(w.sound[enemy], who.body.x, who.body.y, who.status & 0x100 ? 0 : -200, enemy ? any_pitch() : 0x1000);
+}
+
+// What a projectile leaves behind when it ends at x, y (0x428cf6, 0x428e95).
+void Play::burst(const Shot& s, int list, int x, int y)
+{
+    const Weapon& w = *s.weapon;
+    if (w.smoke && !(s.wet && (w.flags & 0x1000))) {
+        flash(w.smoke, s.body.x, s.body.y);
+        effects_.back().rises = w.flags & 0x800;
+    }
+    if (s.explodes()) blasts_[list].emplace_back(motions_, s, x, y);
 }
 
 void Play::update_shots(int list)
@@ -136,9 +155,11 @@ void Play::update_shots(int list)
                 if (e.id == s.owner) e.control.on_target_hit();
             const bool vehicle = target.def().traits & kVehicle, right = s.vx >= 0;
             const bool armour = effect & Actor::kArmour;
+            const int x = s.hit_x(target.body), y = s.hit_y(target.body);
             sound_at(armour ? w.wall_sound : w.hit_sound[vehicle], s.body.x, s.body.y, 0, any_pitch());
-            flash(armour ? w.wall_effect : vehicle ? w.armour_effect[right] : w.hit_effect[right],
-                  w.flags & 6 ? (s.body.x + target.body.x) >> 1 : s.body.x, s.body.y);
+            const bool explodes = s.explodes() && !(effect & 0x10);
+            if (!(effect & 0x20)) burst(s, list, x, y);
+            if (!explodes || !(w.flags & 0x10)) flash(armour ? w.wall_effect : vehicle ? w.armour_effect[right] : w.hit_effect[right], x, y);
             return true;
         };
         if (list == 0) {
@@ -148,11 +169,31 @@ void Play::update_shots(int list)
                 if (strike(e.actor)) return true;
         }
         const Shot::End end = s.land(motions_, scene_.rock());
+        if (end == Shot::Bounced) sound_at(w.bounce_sound, s.body.x, s.body.y, 0, any_pitch());
         if (end == Shot::HitWall) {  // 0x428af4
-            flash(w.wall_effect, s.body.x, s.body.y);
+            burst(s, list, s.body.x, s.body.y);
+            if (!s.explodes() || !(w.flags & 0x10)) flash(w.wall_effect, s.body.x, s.body.y);
             sound_at(w.wall_sound, s.body.x, s.body.y, 0, any_pitch());
         }
-        return end != Shot::Flying;
+        return end == Shot::HitWall || end == Shot::Expired;
+    });
+}
+
+void Play::update_blasts(int list)
+{
+    std::erase_if(blasts_[list], [&](Blast& b) {
+        const auto burn = [&](Actor& who) {
+            if (!b.damage || !who.touches(b.area)) return false;
+            who.take_hit(b.weapon->blast_kind, b.damage, b.right);
+            return true;
+        };
+        if (list == 0) {
+            burn(player_);
+        } else {
+            for (Enemy& e : enemies_)
+                if (burn(e.actor)) break;  // only the first one, as in the original
+        }
+        return !b.update(motions_);
     });
 }
 
@@ -206,19 +247,24 @@ void Play::step(Canvas& canvas, uint32_t buttons)
     ++tick_;
     scene_.update();
     update_effects();
-    update_shots(0);
-    update_shots(1);
+    for (int list : {0, 1}) {
+        update_shots(list);
+        update_blasts(list);
+    }
     update_enemies();
     if (dead_ticks_) {
         ++dead_ticks_;
     } else {
+        const Rect stood = player_.body.rect();
         player_.begin_tick();
         player_.move(scene_.rock(), [&](uint8_t, uint32_t) { return keys_.actions(input, player_.result); });
-        player_.end_tick();
         fire(player_, 1, -1);
         if (!player_.health) {
             die(player_);
             dead_ticks_ = 1;
+        } else {
+            const std::optional<Pond> pond = player_.result & 0x2000 ? scene_.pond_at(stood) : std::nullopt;
+            player_.end_tick(pond ? &*pond : nullptr);
         }
     }
 
@@ -231,13 +277,15 @@ void Play::step(Canvas& canvas, uint32_t buttons)
     };
     // The order of 0x42309e: rising souls, characters, projectiles, flashes.
     for (const Effect& e : effects_)
-        if (e.ticks) sprite(e.frame, 0, e.x, e.y);
+        if (e.rises) sprite(e.frame, 0, e.x, e.y);
     for (const Enemy& e : enemies_) sprite(e.actor.frame, e.actor.tile_base, e.actor.body.x, e.actor.body.y);
     if (!dead_ticks_) sprite(player_.frame, player_.tile_base, player_.body.x, player_.body.y);
     for (const auto& list : shots_)
         for (const Shot& s : list) sprite(s.frame, 0, s.body.x, s.body.y);
+    for (const auto& list : blasts_)
+        for (const Blast& b : list) sprite(b.frame, 0, b.x, b.y);
     for (const Effect& e : effects_)
-        if (!e.ticks) sprite(e.frame, 0, e.x, e.y);
+        if (!e.rises) sprite(e.frame, 0, e.x, e.y);
     scene_.draw(canvas, camera_x_, camera_y_, kFront);
     canvas.set_area(whole);
 }

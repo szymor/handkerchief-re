@@ -360,7 +360,23 @@ data (drag, gravity, what stops it), +8 to start speeds for each slope.
 untouchable for two ticks. For one tick after losing health a white sprite shows.
 - An enemy hurts an opponent it touches by 1/32 of its own full health, every tick
   (in `0x418e47`). The player does not do this.
+- Poison takes 0x4000 per tick and cold or heat 0x400; both wear off by 2 per tick.
+- A pond hurts only the player's side, by its definition's +0x30, or +0x34 when
+  afloat (list at `0x47c658`). Its flags 1, 2 and 4 add cold, heat or poison.
 - On death a halo rises for 75 ticks (`CFlSKY`, sequence `0x493328`).
+
+**Grenades** (`0x41e329`, `0x4276bc`) start at definition +0xac with half the thrower's
+speed. They bounce off ceilings and once off a wall, and explode on floors and
+characters. In water they do not explode. The explosion (`0x416f82`, data at weapon
++0x4c) hurts one opponent touching it per tick, for 9 ticks. On a direct hit it is
+centred between grenade and target.
+- A bomber uses its pistol (+0xd8) only while crouching, and keeps a distance of
+  180 pixels instead of 80 (`0x42f8d2`).
+
+**Wind and rain change with time** (`0x4407a4`). Wind strength runs 0 1 2 1 0 1 2 1,
+to the left in the first half and to the right in the second. Each step lasts up to
+775 ticks, from the level's random numbers; the first lasts 800, or 750 if the level
+does not set the wind. Rain runs 0 1 2 1 in bad weather. Wind pushes grenades.
 
 **Behaviour** is a controller that returns the same action bits as the keys. It is
 named in the level next to the enemy; `c` and `d` are how far it may go left and
@@ -376,18 +392,21 @@ Enemies move and shoot in the whole level, not only near the player. Only `Chase
 uses the level's random numbers (`0x424881`); other random picks only affect sounds.
 
 **Check:** `hdktrace GAME_DIR a0 LOG FIRST_TICK --fight` starts each tick from the
-original's state. It compares soldiers, gunners, their orders, health and bullets.
+original's state. It compares soldiers, gunners, bombers, their orders, health,
+projectiles and explosions.
 
 | Seven recordings | Compared | Differences |
 |---|---|---|
-| Soldier and gunner ticks | 21,773 | 0 |
-| Bullet ticks | 8,694 | 0 |
-| Player's health, two recordings | 692 ticks | 0 |
+| Enemy ticks | 27,567 | 0 |
+| Bullet and grenade ticks | 11,368 | 0 |
+| Explosion ticks | 480 | 0 |
+| Player's health, three recordings | 979 ticks | 0 |
 
-- One more recording differs in the player's health from tick 783 on: a grenade,
-  then a pond's harm, neither of which is ported. The other four were made with an
-  immune player, so their health was not compared.
-- Checked by eye only: muzzle and hit flashes, the halo, and how sounds are placed.
+- The other four recordings were made with an immune player, so their health was
+  not compared.
+- Never seen in a recording: a bomber using its pistol, poison, cold, rain, and
+  explosions hurting enemies.
+- Checked by eye only: flashes, smoke, the halo, and how sounds are placed.
 - Not checked against the original: a whole fight running freely in the port.
 
 ### Sound

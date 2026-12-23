@@ -12,12 +12,19 @@ struct Weapon {  // for example 0x481498, the pistol
     int w = 0, h = 0;          // +0x14
     uint32_t flash[2] = {};    // +0x18: muzzle effect, left and right
     uint32_t wall_effect = 0;  // +0x2c
+    uint32_t smoke = 0;        // +0x44: left behind where it ends
     uint32_t hit_effect[2] = {}, armour_effect[2] = {};  // +0x34, +0x3c
     int sound[2] = {};         // +0x52: fired by the player, by an enemy
+    int bounce_sound = 0;      // +0x5a
     int wall_sound = 0, hit_sound[2] = {};  // +0x5b, +0x5e: flesh, vehicle; 0xff: none
     int life = 0;              // +0x60
     int damage = 0, damage_step = 0, damage_step_wet = 0;  // +0x64
     uint32_t look[2] = {};     // +0x70: animation, left and right
+    // The explosion at +0x4c, if there is one.
+    bool explodes = false;
+    uint32_t blast_kind = 0, blast_look = 0;
+    Rect blast_area{};
+    int blast_damage = 0, blast_step = 0;
     // Flight (the CBall definition at +4).
     uint32_t ball_flags = 0;
     int drag_x = 0, drag_y = 0, wet_drag_x = 0, wet_drag_y = 0;
@@ -51,7 +58,7 @@ struct Wind {
 };
 
 struct Shot {
-    enum End { Flying, HitWall, Expired, LeftLevel };
+    enum End { Flying, Bounced, HitWall, Expired };
 
     Shot() = default;
     Shot(const Motions& motions, const Weapon& weapon, const Launch& from);  // 0x427b2e
@@ -66,6 +73,7 @@ struct Shot {
     int vx = 0, vy = 0;                  // +0x5c
     int life = 0;                        // +0x64
     bool wet = false;                    // +0x68 bit 0
+    bool bounced = false;                // +0x68 bit 3: off a wall; the next one stops it
     uint8_t extra_stops = 0;             // +0x6d
     int floor_y = 0;                     // +0x70
     int damage = 0;                      // +0x8c
@@ -73,8 +81,30 @@ struct Shot {
     Animation anim;                      // +0x74
     uint32_t frame = 0;
 
+    // Where its effects show when it hits a character (0x428ff4).
+    int hit_x(const Body& target) const { return weapon->flags & 6 ? (target.x + body.x) >> 1 : body.x; }
+    int hit_y(const Body& target) const { return (weapon->flags & 6) == 2 ? (target.y + body.y) >> 1 : body.y; }
+    bool explodes() const { return weapon->explodes && !(wet && (weapon->flags & 8)); }
+
 private:
+    bool bounce(const Rock& rock);  // 0x4276bc; false: stopped
     uint8_t stops_ = 0;
+};
+
+// An explosion (CFlashHIT, 0x416ea8). It hurts whoever touches it, every tick.
+struct Blast {
+    Blast() = default;
+    Blast(const Motions& motions, const Shot& from, int x, int y);
+    // 0x416f82, after the caller has tested for characters; false: over.
+    bool update(const Motions& motions);
+
+    const Weapon* weapon = nullptr;
+    int x = 0, y = 0;
+    Rect area{};
+    int damage = 0;      // +0x68
+    bool right = false;  // +0x70
+    Animation anim;
+    uint32_t frame = 0;
 };
 
 }  // namespace hdk

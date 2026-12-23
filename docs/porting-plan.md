@@ -95,9 +95,10 @@ console the user must be allowed to read `/dev/input` (group `input`).
 ### 4. One playable level (`a0`)
 This is the main risk check: can we match the original's movement and enemies?
 - [x] Player movement, jumping, climbing, swimming and terrain collision
-- [ ] Weapons, projectiles, damage and effects (pistols done; missing: grenades,
-  explosions, harm from ponds, weapon changes)
-- [x] One enemy type with its behaviour (pistol soldier; the gunner came with it)
+- [ ] Weapons, projectiles, damage and effects (pistols, grenades,
+  explosions and ponds done; missing: weapon changes, the player's own grenades,
+  harm from rain)
+- [x] One enemy type with its behaviour (pistol soldier; also the gunner and the bomber)
 - [ ] Title screen squad in place of the stand-in
 - [x] Camera
 - [ ] HUD, items, level exit
@@ -108,8 +109,8 @@ This is the main risk check: can we match the original's movement and enemies?
 **Done when** `a0` can be completed, and a recorded input sequence gives the same
 player positions as the original, or each difference is explained.
 
-So far New Game opens `a0` with the player, the pistol soldiers and the gunner.
-The boss, bombers and ghosts are missing. There is no way out of the level except
+So far New Game opens `a0` with the player, the pistol soldiers, the gunner
+and the bombers. The boss and the ghosts are missing. There is no way out of the level except
 closing the window, and when the player dies the level simply starts again, which
 is a stand-in. Following a leader, vehicles and doors are missing from `Actor::move`.
 

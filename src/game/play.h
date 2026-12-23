@@ -1,7 +1,7 @@
 // A running level: the player, the camera and the scenery.
 //
 // Still missing (docs/porting-plan.md, milestone 4): the opening scene, the
-// other enemies, harm from ponds, items, HUD, level exits, music.
+// other enemies, harm from rain, items, HUD, level exits, music.
 #pragma once
 #include <list>
 
@@ -31,11 +31,12 @@ private:
         Actor actor;
         PostControl control;
     };
-    struct Effect {  // CFlash 0x415da2, CFlSKY
+    struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
         int x, y;
         Animation anim;
         uint32_t frame;
-        int ticks = 0;  // 0: gone after one round; else the time it rises
+        bool rises = false;
+        int ticks = 0;  // 0: gone after one round
         int fraction_x = 0, fraction_y = 0, vx = 0;
     };
 
@@ -43,8 +44,11 @@ private:
     void spawn();
     void update_effects();
     void update_shots(int list);
+    void update_blasts(int list);
+    void burst(const Shot& s, int list, int x, int y);
     void update_enemies();
     void fire(const Actor& who, int list, int owner);
+    void launch(const Actor& who, const Launch& from, const Weapon& weapon, int list, int owner);
     void flash(uint32_t sequence, int x, int y);
     void die(const Actor& who);
     // A sound from a place in the level, as the player hears it (0x426a11).
@@ -67,6 +71,7 @@ private:
     KeyControl keys_;
     std::list<Enemy> enemies_;
     std::vector<Shot> shots_[2];  // the enemies', the player's
+    std::vector<Blast> blasts_[2];
     std::vector<Effect> effects_;
     uint32_t tick_ = 0;
     int dead_ticks_ = 0;

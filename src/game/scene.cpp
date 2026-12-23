@@ -116,9 +116,35 @@ Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), m
     for (const Object* o : {&level_.vista, &level_.stage, &level_.front, &level_.gimk, &level_.exits, &level_.items})
         prepare(*o);
     set_conditions(start_conditions(level_));
+    if (level_.stage_flags & 0x10) {  // 0x440e9e
+        wind_left_ = 800;
+        wind_phase_ = conditions_.wind + (level_.stage_flags & 0x80 ? 0 : 4) + 1;
+    }
     fill_rock(level_.stage);
     fill_rock(level_.gimk);
     fill_rock(level_.front);
+}
+
+void Scene::step_weather()
+{
+    static constexpr int kStrength[8] = {0, 1, 2, 1, 0, 1, 2, 1}, kDirection[8] = {0, 1, 1, 1, 0, 2, 2, 2};
+    if (!conditions_.weather) {
+        conditions_.rain = rain_left_ = rain_phase_ = 0;
+    } else if (rain_left_) {
+        --rain_left_;
+    } else {
+        rain_left_ = (machine_.level_random() & 15) * 25;
+        conditions_.rain = kStrength[rain_phase_];
+        rain_phase_ = (rain_phase_ + 1) & 3;
+    }
+    if (wind_left_) {
+        --wind_left_;
+    } else {
+        wind_left_ = (machine_.level_random() & 31) * 25;
+        machine_.wind = conditions_.wind = kStrength[wind_phase_];
+        machine_.wind_dir = conditions_.wind_dir = kDirection[wind_phase_];
+        wind_phase_ = (wind_phase_ + 1) & 7;
+    }
 }
 
 void Scene::set_conditions(const Conditions& c)
@@ -151,7 +177,11 @@ void Scene::step_sky()  // 0x4479b7, in 1/65536 pixels per drawn frame
     if (sky_x_ < 0) sky_x_ += 640;
 }
 
-void Scene::update() { step_sky(); }  // the part of 0x424c01 that exists so far
+void Scene::update()  // the part of 0x424c01 that exists so far
+{
+    step_weather();
+    step_sky();
+}
 
 const Frame& Scene::frame_at(uint32_t va)
 {
@@ -286,6 +316,24 @@ int Scene::pond_depth(const Object& o) const  // 0x42d4e0, in units of 4 pixels
 {
     const auto level = height_value(o.text.at("switch"));
     return level ? std::clamp((o.y + o.rect[3] - *level) >> 2, 0, int(o.grid.height) * 10 - 1) : 0;
+}
+
+std::optional<Pond> Scene::pond_at(const Rect& r)
+{
+    std::optional<Pond> found;
+    const auto search = [&](const auto& self, const Object& o) -> void {
+        if (found) return;
+        if (o.cls == "CPond" && !o.grid.cells.empty()) {
+            const int left = o.x + o.rect[0], top = o.y + o.rect[1];
+            const int right = left + int(o.grid.width) * 40, bottom = top + int(o.grid.height) * 40;
+            const uint32_t def = definition(o, kPondDefs);
+            if (def && left < r.right && r.left < right && top < r.bottom && r.top < bottom)
+                found = Pond{assets_.exe.u32(def), int(assets_.exe.u32(def + 0x30)), int(assets_.exe.u32(def + 0x34))};
+        }
+        for (const Object& c : o.children) self(self, c);
+    };
+    for (const Object* part : {&level_.stage, &level_.gimk, &level_.front}) search(search, *part);
+    return found;
 }
 
 // Puts moving ground and water into the collision grid.

@@ -43,6 +43,7 @@ void load(Actor& a, const Record& r)
     a.health = r.i32(0x8c);
     a.stunned = r.actor[0x96];
     a.shoot_ticks = r.actor[0x94];
+    a.throw_ticks = r.actor[0x95];
     a.fall_speed = r.i32(0xa8);
     a.fraction_x = r.i32(0xac);
     a.fraction_y = r.i32(0xb0);
@@ -79,6 +80,7 @@ std::string compare(const Actor& a, const Record& r)
     check("right", a.right, r.actor[0x70]);
     if (a.health == 0) check("health", 0, r.i32(0x8c));  // damage is not part of movement
     check("shoot", a.shoot_ticks, r.actor[0x94]);
+    check("throw", a.throw_ticks, r.actor[0x95]);
     check("fall", a.fall_speed, r.i32(0xa8));
     check("fx", a.fraction_x, r.i32(0xac));
     check("fy", a.fraction_y, r.i32(0xb0));
@@ -144,17 +146,18 @@ struct Fight {
     std::map<uint32_t, Post> posts;
     Armoury armoury{assets.exe};
     int shown = 0, enemies = 0, enemies_wrong = 0, shots = 0, shots_wrong = 0, kills = 0, hits = 0, fired = 0, player_hits = 0, touches = 0, player_wrong = 0;
+    int thrown = 0, bounces = 0, burns = 0, blasts = 0, blasts_wrong = 0;
     bool immune = false;  // the recording was made with HDK_SAFE
 
-    static constexpr uint32_t kShotClass = 0x46ed68, kSoldier = 0x470150, kGunner = 0x470250;
+    static constexpr uint32_t kShotClass = 0x46ed68, kSoldier = 0x470150, kGunner = 0x470250, kBomber = 0x4701d0, kBlastClass = 0x46e608;
     static constexpr uint32_t kControls[3] = {0x46e9f8, 0x46e938, 0x46e9b8};
 
     void complain(size_t tick, const std::string& what)
     {
         if (shown++ < 25) std::printf("tick %zu %s\n", tick, what.c_str());
     }
-    // Bouncing and special projectiles are not ported yet.
-    bool ported(const Thing& t) { return t.u32(0) == kShotClass && !(armoury.get(t.u32(0x84))->ball_flags & 0xf00); }
+    // Projectiles that roll or bounce on floors are not ported yet.
+    bool ported(const Thing& t) { return t.u32(0) == kShotClass && !(armoury.get(t.u32(0x84))->ball_flags & 0xd00); }
 
     Shot shot(const Thing& t)
     {
@@ -165,6 +168,7 @@ struct Fight {
         s.vx = t.i32(0x5c), s.vy = t.i32(0x60);
         s.life = t.i32(0x64);
         s.wet = t.u32(0x68) & 1;
+        s.bounced = t.u32(0x68) & 8;
         s.extra_stops = t.bytes[0x6d];
         s.floor_y = t.i32(0x70);
         s.damage = t.i32(0x8c);
@@ -175,8 +179,33 @@ struct Fight {
         return s;
     }
 
+    // The log does not say which weapon an explosion came from; only grenades
+    // explode in the levels compared so far.
+    Blast blast(const Thing& t)
+    {
+        Blast b;
+        b.weapon = armoury.get(0x48241c);
+        b.x = t.i32(0x18), b.y = t.i32(0x1c);
+        b.area = {t.i32(0x30), t.i32(0x34), t.i32(0x38), t.i32(0x3c)};
+        b.damage = t.i32(0x68);
+        b.right = t.bytes[0x70];
+        b.anim.sequence = t.u32(0x50 + 4);
+        b.anim.ticks = t.bytes[0x58], b.anim.left = t.bytes[0x59];
+        b.anim.index = t.i32(0x5c);
+        b.frame = t.u32(0x44);
+        return b;
+    }
+
+    void weather(size_t t)
+    {
+        for (const Thing& o : things[t ? t - 1 : 0])
+            if (o.kind == 0) machine.level_random_index = uint8_t(o.u32(0x1c));
+        scene.step_weather();
+    }
+
     void tick(size_t t)
     {
+        weather(t);
         const auto& before = things[t - 1];
         const auto& after = things[t];
         Actor player(motions, log[t - 1].u32(0x78), 0, 0);
@@ -187,22 +216,31 @@ struct Fight {
         for (const Thing& o : after)
             if (o.kind == 0) now = o.u32(0x18);
         for (const Thing& o : before) {
-            if (o.kind == 0) machine.level_random_index = uint8_t(o.u32(0x1c));
             if (o.kind != 1) continue;
             Actor a(motions, o.u32(0x78), 0, 0);
             const Record r = as_record(o);
             load(a, r);
             a.max_health = o.i32(0x90);
             a.weapon = armoury.get(a.def().weapon);
+            if (o.u32(0) == kBomber) {
+                a.weapon = armoury.get(a.def().side_arm);
+                a.bombs = armoury.get(a.def().weapon);
+                a.shoots_crouched = true;
+                a.reach = 0xb4;
+            }
             soldiers.push_back(std::move(a));
             sources.push_back(&o);
         }
         std::vector<Shot> flying[2];
+        std::vector<Blast> burning[2];
+        const Wind wind{scene.conditions().wind, scene.conditions().wind_dir == 1};
+        for (const Thing& o : before)
+            if (o.kind == 2 && o.list <= 1 && o.u32(0) == kBlastClass) burning[o.list].push_back(blast(o));
         std::vector<bool> struck(soldiers.size());
         for (const Thing& o : before) {
             if (o.kind != 2 || o.list > 1 || !ported(o)) continue;
             Shot s = shot(o);
-            if (!s.fly(scene.rock(), {})) continue;
+            if (!s.fly(scene.rock(), wind)) continue;
             bool gone = false;
             const auto strike = [&](Actor& target) {
                 if (gone || !target.touches(s.body.rect())) return;
@@ -210,6 +248,7 @@ struct Fight {
                 if (effect & Actor::kNoEffect) return;
                 gone = true;
                 ++hits;
+                if (s.explodes() && !(effect & 0x10)) burning[o.list].emplace_back(motions, s, s.hit_x(target.body), s.hit_y(target.body));
             };
             if (o.list == 0) {
                 strike(player);
@@ -220,15 +259,34 @@ struct Fight {
                 }
             }
             for (size_t i = 0; o.list == 1 && i < soldiers.size(); ++i) strike(soldiers[i]);
-            if (!gone && s.land(motions, scene.rock()) == Shot::Flying) flying[o.list].push_back(s);
+            if (gone) continue;
+            const Shot::End end = s.land(motions, scene.rock());
+            if (end == Shot::Flying || end == Shot::Bounced) flying[o.list].push_back(s);
+            if (end == Shot::Bounced) ++bounces;
+            if (end == Shot::HitWall && s.explodes()) burning[o.list].emplace_back(motions, s, s.body.x, s.body.y);
         }
+        for (int list = 0; list < 2; ++list)
+            std::erase_if(burning[list], [&](Blast& b) {
+                const auto burn = [&](Actor& who) {
+                    if (!b.damage || !who.touches(b.area)) return false;
+                    who.take_hit(b.weapon->blast_kind, b.damage, b.right);
+                    ++burns;
+                    return true;
+                };
+                if (list == 0)
+                    burn(player);
+                else
+                    for (Actor& a : soldiers)
+                        if (burn(a)) break;
+                return !b.update(motions);
+            });
         for (size_t i = 0; i < soldiers.size(); ++i) {
             Actor& a = soldiers[i];
             const Thing& o = *sources[i];
             int kind = -1;
             for (int k = 0; k < 3; ++k)
                 if (o.u32(0x120) == kControls[k]) kind = k;
-            if ((o.u32(0) != kSoldier && o.u32(0) != kGunner) || kind < 0) continue;
+            if ((o.u32(0) != kSoldier && o.u32(0) != kGunner && o.u32(0) != kBomber) || kind < 0) continue;
             const Post post = find_post(o);
             PostControl control(PostControl::Kind(kind), post);
             control.last_x = o.i32(0x130), control.last_y = o.i32(0x134);
@@ -240,13 +298,14 @@ struct Fight {
                 return wish = control.decide(a, floor, result, &player, now, machine);
             });
             if (a.launched) ++fired, flying[0].emplace_back(motions, *a.weapon, *a.launched);
+            if (a.thrown) ++thrown, flying[0].emplace_back(motions, *a.bombs, *a.thrown);
             if (a.press(player)) ++touches;
             ++enemies;
             const Thing* same = nullptr;
             for (const Thing& n : after)
                 if (n.kind == 1 && n.at == o.at) same = &n;
             char name[64];
-            std::snprintf(name, sizeof name, "%s at %d (control %d):", o.u32(0) == kSoldier ? "soldier" : "gunner", o.i32(0x18), kind);
+            std::snprintf(name, sizeof name, "%s at %d (control %d):", o.u32(0) == kSoldier ? "soldier" : o.u32(0) == kBomber ? "bomber" : "gunner", o.i32(0x18), kind);
             if (!same || !a.health) {
                 if (same || a.health) ++enemies_wrong, complain(t, name + std::string(same ? " should live" : " should die"));
                 ++kills;
@@ -260,17 +319,38 @@ struct Fight {
             if (a.health != same->i32(0x8c)) d += text;
             if (!d.empty()) ++enemies_wrong, complain(t, name + d);
         }
+        KeyControl keys(log[t - 1].actor[0x103] & 0x20);
+        player.weapon = armoury.get(player.def().weapon);
+        player.begin_tick();
+        const uint32_t input = keys.actions(log[t].input, log[t - 1].u32(0x100));
+        const Rect stood = player.body.rect();
+        player.move(scene.rock(), [&](uint8_t, uint32_t) { return input; });
+        if (player.health) {
+            const std::optional<Pond> pond = player.result & 0x2000 ? scene.pond_at(stood) : std::nullopt;
+            player.end_tick(pond ? &*pond : nullptr);
+        }
         if (!immune && player.health != log[t].i32(0x8c)) {
             char text[80];
             std::snprintf(text, sizeof text, "player health %x/%x, was %x", unsigned(player.health), log[t].u32(0x8c), log[t - 1].u32(0x8c));
             ++player_wrong, complain(t, text);
         }
-        KeyControl keys(log[t - 1].actor[0x103] & 0x20);
-        player.weapon = armoury.get(player.def().weapon);
-        player.begin_tick();
-        const uint32_t input = keys.actions(log[t].input, log[t - 1].u32(0x100));
-        player.move(scene.rock(), [&](uint8_t, uint32_t) { return input; });
         if (player.launched) ++fired, flying[1].emplace_back(motions, *player.weapon, *player.launched);
+
+        for (int list = 0; list < 2; ++list) {
+            size_t real = 0;
+            for (const Thing& n : after) {
+                if (n.kind != 2 || n.list != list || n.u32(0) != kBlastClass) continue;
+                ++real;
+                const Blast r = blast(n);
+                const bool found = std::any_of(burning[list].begin(), burning[list].end(), [&](const Blast& b) {
+                    return b.x == r.x && b.y == r.y && b.damage == r.damage && b.frame == r.frame && b.anim.index == r.anim.index &&
+                           b.right == r.right && b.area.left == r.area.left && b.area.bottom == r.area.bottom;
+                });
+                ++blasts;
+                if (!found) ++blasts_wrong, complain(t, "original explosion at " + std::to_string(r.x) + "," + std::to_string(r.y) + " missing");
+            }
+            if (real != burning[list].size()) ++blasts_wrong, complain(t, "number of explosions differs");
+        }
 
         // Bullets of soldiers that are not ported yet are left out on both sides.
         for (int list = 0; list < 2; ++list) {
@@ -316,7 +396,7 @@ struct Fight {
         if (known != posts.end()) return known->second;
         const Object* best = nullptr;
         for (const Object& m : scene.level().enemies.children) {
-            if (m.text.at("leader") != (o.u32(0) == kSoldier ? "CAPistol" : "CAGunner")) continue;
+            if (m.text.at("leader") != (o.u32(0) == kSoldier ? "CAPistol" : o.u32(0) == kBomber ? "CABomber" : "CAGunner")) continue;
             for (int k = 0; k < 3; ++k)
                 if (o.u32(0x120) == kControls[k] && m.text.at("controller") == kNames[k] &&
                     (!best || distance(m, o) < distance(*best, o)))
@@ -379,10 +459,11 @@ try {
     if (argc > 5 && std::string(argv[5]) == "--fight") {
         Fight f{assets, machine, scene, motions, log, load_things(std::string(argv[3]) + ".obj"), {}};
         f.immune = std::all_of(log.begin() + long(first), log.end(), [&](const Record& r) { return !r.actor_at || r.i32(0x8c) == log[first].i32(0x8c); });
+        for (size_t t = 0; t <= first && t < f.things.size(); ++t) f.weather(t);
         for (size_t t = first + 1; t < std::min(log.size(), f.things.size()) && log[t].actor_at; ++t) f.tick(t);
-        std::printf("soldier ticks %d, %d differ; shot ticks %d, %d differ; %d shots fired, %d hits, %d kills; player shot %d times, touched %d ticks, health %d differ%s\n", f.enemies, f.enemies_wrong,
-                    f.shots, f.shots_wrong, f.fired, f.hits, f.kills, f.player_hits, f.touches, f.player_wrong, f.immune ? " (immune: not compared)" : "");
-        return f.enemies_wrong || f.shots_wrong || f.player_wrong;
+        std::printf("soldier ticks %d, %d differ; shot ticks %d, %d differ; %d shots fired, %d hits, %d kills; %d thrown, %d bounces, explosion ticks %d, %d differ, burnt %d; player shot %d times, touched %d ticks, health %d differ%s\n", f.enemies, f.enemies_wrong,
+                    f.shots, f.shots_wrong, f.fired, f.hits, f.kills, f.thrown, f.bounces, f.blasts, f.blasts_wrong, f.burns, f.player_hits, f.touches, f.player_wrong, f.immune ? " (immune: not compared)" : "");
+        return f.enemies_wrong || f.shots_wrong || f.blasts_wrong || f.player_wrong;
     }
     run(first, argc < 6);
     std::printf("%d ticks compared, %d differ\n", ticks, wrong);

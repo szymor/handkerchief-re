@@ -1,6 +1,7 @@
 #include "game/shot.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace hdk {
 
@@ -17,6 +18,16 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
     w.w = int16_t(exe.u32(va + 0x14));
     w.h = int16_t(exe.u32(va + 0x16));
     w.wall_effect = exe.u32(va + 0x2c);
+    w.smoke = exe.u32(va + 0x44);
+    if (const uint32_t blast = exe.u32(va + 0x4c)) {
+        w.explodes = true;
+        w.blast_kind = exe.u32(blast + 4);
+        w.blast_look = exe.u32(blast + 8);
+        w.blast_area = {i32(blast + 0x10), i32(blast + 0x14), i32(blast + 0x18), i32(blast + 0x1c)};
+        w.blast_damage = i32(blast + 0x20);
+        w.blast_step = i32(blast + 0x24);
+    }
+    w.bounce_sound = byte(va + 0x5a);
     w.wall_sound = byte(va + 0x5b);
     w.damage = i32(va + 0x64);
     w.damage_step = i32(va + 0x68);
@@ -57,7 +68,8 @@ Shot::Shot(const Motions& motions, const Weapon& w, const Launch& from)
     const int side = from.right ? 1 : -1;
     body = {from.x, from.y, w.w, w.h, w.w / -2, w.h / -2};
     vx = w.speed[from.slope][0] * side + from.vx;
-    vy = w.speed[from.slope][1] * side + from.vy;
+    // On level ground the y value is not mirrored; it lifts grenades both ways.
+    vy = w.speed[from.slope][1] * (from.slope % 6 ? side : 1) + from.vy;
     if (!floor_y) floor_y = from.y + w.h * 2;
     anim.sequence = w.look[from.right];
     const AnimStep s = motions.step(anim.sequence, 0);
@@ -93,7 +105,33 @@ bool Shot::fly(const Rock& rock, const Wind& wind)
     return r.left < rock.width() * 4 && r.right > 0 && r.top < rock.height() * 4 && r.bottom > 0;
 }
 
-// Projectiles that bounce (0x4276bc with ball flags 8-11) are not ported yet.
+// Ball flag 0x200 stops at floors but bounces off ceilings and once off a wall.
+// The kinds that roll or bounce on floors (flags 0x100, 0x400) are not ported yet.
+bool Shot::bounce(const Rock& rock)
+{
+    if (!(weapon->ball_flags & 0x200)) return false;
+    const Rect r = body.rect();
+    const int need = (r.bottom - r.top) >> 2;
+    const uint8_t blocked = uint8_t(weapon->stops[1] | extra_stops);
+    const Probe column(rock, {r.left, 0, r.right, r.bottom});
+    const int up = column.climb_up(blocked, need);
+    const bool floor_near = up >= 1 && up <= 3;
+    if (!(column.row_below() & weapon->stops[0]) && vy < weapon->max_fall && !floor_near) {
+        const int down = Probe(rock, {r.left, r.top, r.right, rock.height() * 4}).fit_down(blocked, need);
+        if (down < 0) return false;
+        body.y += down * 4;
+        fraction_x = fraction_y = 0;
+        bounced = false;
+        vy = -vy;
+        return vy >= 0;
+    }
+    fraction_x = fraction_y = 0;
+    if ((up >= 0 && up <= 3) || bounced || (weapon->ball_flags & 0x800) || !vx) return false;
+    if (std::abs(vx) < 0x40000) vx += vx < 0 ? -0x40000 : 0x40000;
+    vx = -vx;
+    return bounced = true;
+}
+
 Shot::End Shot::land(const Motions& motions, const Rock& rock)
 {
     const Rect r = body.rect();
@@ -102,11 +140,31 @@ Shot::End Shot::land(const Motions& motions, const Rock& rock)
         for (int column = std::max(r.left, 0) >> 2; column <= (r.right - 1) >> 2; ++column)
             cells = uint8_t(cells | rock.at(column, row));
     wet = cells & kWater;
-    if (cells & stops_) return HitWall;
+    const bool touched = cells & stops_;
+    if (touched && !bounce(rock)) return HitWall;
     if (life && --life == 0) return Expired;
     if (!(weapon->damage_kind & 0x20000) && anim.finished(motions)) return Expired;
     frame = anim.advance(motions, frame);
-    return Flying;
+    return touched ? Bounced : Flying;
+}
+
+Blast::Blast(const Motions& motions, const Shot& s, int at_x, int at_y)
+    : weapon(s.weapon), x(at_x), y(at_y), damage(s.weapon->blast_damage), right(s.vx & 0xff)
+{
+    const Rect& a = weapon->blast_area;
+    area = {x + a.left, y + a.top, x + a.right, y + a.bottom};
+    anim.sequence = weapon->blast_look;
+    const AnimStep first = motions.step(anim.sequence, 0);
+    anim.ticks = anim.left = first.ticks;
+    frame = first.frame;
+}
+
+bool Blast::update(const Motions& motions)
+{
+    damage = std::max(damage + weapon->blast_step, 0);
+    if (anim.finished(motions)) return false;
+    frame = anim.advance(motions, frame);
+    return true;
 }
 
 }  // namespace hdk

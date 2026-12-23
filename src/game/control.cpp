@@ -6,7 +6,6 @@ namespace hdk {
 
 namespace {
 
-constexpr int kReach = 0x50;  // message 0x11: preferred distance to the target
 constexpr uint32_t kShootNow = 0x200, kThrowNow = 0x400;
 
 uint32_t walk(bool right) { return right ? kRight : kLeft; }
@@ -109,7 +108,7 @@ PostControl::Sight PostControl::look(const Actor& self, const Actor* target) con
     close.left -= self.body.w;
     close.right += self.body.w;
     const int dx = target->body.x - self.body.x, dy = target->body.y - self.body.y;
-    s.far = !target->touches(close) && std::abs(dx) >= kReach;
+    s.far = !target->touches(close) && std::abs(dx) >= self.reach;
     s.side = dx < -10 ? 0 : dx > 10 ? 1 : -1;
     s.level = dy < -10 ? 0 : dy > 10 ? 1 : -1;
     return s;
@@ -136,7 +135,7 @@ uint32_t PostControl::area(const Actor& a, uint32_t can, const Sight& s, uint32_
     const uint32_t block = a.body.x < s.from ? kLeft : a.body.x > s.to ? kRight : 0u;
     const bool stuck = (a.result & 0x20) || (a.body.x == last_x && a.body.y == last_y);
     const bool may_rise = !heavy(a) || !(phase & 0xe0);
-    const bool near_post = s.target && s.target->body.x >= s.from - kReach && s.target->body.x <= s.to + kReach;
+    const bool near_post = s.target && s.target->body.x >= s.from - a.reach && s.target->body.x <= s.to + a.reach;
     const int face = a.right;
     uint32_t out = 0, extra = 0;
     const auto go_home = [&] {

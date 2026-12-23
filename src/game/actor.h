@@ -39,7 +39,9 @@ struct ActorDef {
     uint32_t traits = 0;      // +0xb8
     uint32_t protection = 0;  // +0x3c: goes into Actor::effects
     uint32_t armour = 0;      // +0x40: bits every hit returns
-    uint32_t weapon = 0;      // +0xd4, address; 0: none
+    uint32_t weapon = 0;      // +0xd4, address; 0: none. A bomber's grenade
+    uint32_t side_arm = 0;    // +0xd8: a bomber's pistol
+    int throw_x = 0, throw_y = 0;  // +0xac: where grenades start
     int muzzle[12][2] = {};   // +0x4c: where shots start, by slope; 6-11 are used facing right
     uint32_t look[3] = {};    // +0xbc: tile base standing, with +0x108 bits 4-5 set, dead
     uint32_t moves[3] = {};   // +0xc8: animation sets for the same three
@@ -144,6 +146,12 @@ struct Launch {
 
 struct Weapon;
 
+// What a pond does to those in it (0x47c658 list).
+struct Pond {
+    uint32_t flags = 0;             // +0: 1 cold, 2 hot, 4 poisonous
+    int harm = 0, harm_afloat = 0;  // +0x30, +0x34: change of health per tick
+};
+
 class Actor {
 public:
     Actor(const Motions& motions, uint32_t definition, int x, int y);
@@ -155,7 +163,9 @@ public:
     // actions. Returns true if the character stayed where it was.
     using Decide = std::function<uint32_t(uint8_t floor, uint32_t now)>;
     bool move(const Rock& rock, const Decide& decide);
-    void end_tick();    // the end of 0x418e47
+    // The end of 0x418e47: poison, cold and heat, and the pond it was in if any.
+    // Not included: harm from rain.
+    void end_tick(const Pond* pond = nullptr);
 
     bool touches(const Rect& r) const;  // 0x419818: can be seen or hit there
     // Takes a hit from the given side; returns bits as 0x41cc9b does.
@@ -172,6 +182,7 @@ public:
     uint32_t status = 0;          // +0x80
     int cold = 0, poison = 0;     // +0x84, +0x88
     uint8_t shoot_ticks = 0;      // +0x94: until the next shot; 0 when not shooting
+    uint8_t throw_ticks = 0;      // +0x95: the same for grenades
     uint8_t stunned = 0;          // +0x96, ticks without control
     int fall_speed = 0;           // +0xa8; not 0 while jumping
     int fraction_x = 0, fraction_y = 0;  // +0xac
@@ -186,11 +197,17 @@ public:
     uint32_t frame = 0;           // +0x44, address
     uint32_t tile_base = 0;       // +0x40
     const Weapon* weapon = nullptr;
-    std::optional<Launch> launched;  // a shot fired this tick
+    const Weapon* bombs = nullptr;
+    bool shoots_crouched = false;  // CABomber: uses the pistol only when crouching
+    int reach = 0x50;              // message 0x11: preferred distance to a target
+    std::optional<Launch> launched, thrown;  // shots fired this tick
     const ActorDef& def() const { return def_; }
 
 private:
+    const Weapon* gun() const;
     bool shoot(int dx);  // 0x41db15; true while the shooting pose shows
+    bool throw_bomb(int dx);  // 0x41e329
+    void lose(int amount);
 
     const Motions& motions_;
     ActorDef def_;

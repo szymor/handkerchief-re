@@ -35,6 +35,7 @@ enum Result : uint32_t {
     kNoShooting = 0x400000,
     kShooting = 0x800000,
     kNoThrowing = 0x1000000,
+    kThrowing = 0x2000000,
     kOpenSky = 0x10000000,
     kCrouching = 0x20000000,
     kHelpless = 0x40000000,
@@ -42,7 +43,7 @@ enum Result : uint32_t {
 };
 // Bits of Actor::intent and Actor::status.
 constexpr uint32_t kWantShoot = 1, kWantBomb = 2, kWantBombHeld = 4, kWantJump = 0x20, kWantCrouch = 0x40;
-constexpr uint32_t kLeads = 1, kSpent = 2, kTurnInProgress = 4, kLookSwapped = 0x400, kWasInWater = 0x800, kPassBodies = 0x2000, kUntouchable = 0xc000;
+constexpr uint32_t kLeads = 1, kSpent = 2, kTurnInProgress = 4, kThrowHeld = 0x20, kThrowReady = 0x40, kLookSwapped = 0x400, kWasInWater = 0x800, kPassBodies = 0x2000, kUntouchable = 0xc000;
 // Bits of ActorDef::traits.
 constexpr uint32_t kSlowTurn = 0x400000, kFollowsSlope = 0x800000, kCrouches = 0x40000000, kCrouchThrows = 0xc0000;
 
@@ -107,6 +108,9 @@ ActorDef Motions::actor(uint32_t va) const
     d.protection = exe_.u32(va + 0x3c);
     d.armour = exe_.u32(va + 0x40);
     d.weapon = exe_.u32(va + 0xd4);
+    d.side_arm = exe_.u32(va + 0xd8);
+    d.throw_x = i32(0xac);
+    d.throw_y = i32(0xb0);
     for (uint32_t i = 0; i < 24; ++i) d.muzzle[i / 2][i % 2] = i32(0x4c + i * 4);
     for (uint32_t i = 0; i < 3; ++i) {
         d.look[i] = exe_.u32(va + 0xbc + i * 4);
@@ -207,10 +211,36 @@ void Actor::begin_tick()
     status = (status & ~kUntouchable) | (status >> 1 & 0x4000);
     intent = effects = 0;
     launched.reset();
+    thrown.reset();
 }
 
-void Actor::end_tick()
+void Actor::lose(int amount)  // 0x41cfaa
 {
+    if (!(effects & 1)) change_health(-amount);
+}
+
+void Actor::end_tick(const Pond* pond)
+{
+    const auto fade = [](int v) { return v < 0 ? std::min(v + 2, 0) : std::max(v - 2, 0); };
+    const auto shift = [](int v, int by) { return std::clamp(v + by, -200, 200); };
+    if (health && !(def_.traits & 0x80000000) && !(status & kUntouchable)) {
+        const bool vehicle = def_.traits & kCrouchThrows;
+        if (!pond || (status & 0x200)) {
+            const int loss = (cold ? 0x400 : 0) + (poison ? 0x4000 : 0);
+            cold = fade(cold);
+            poison = fade(poison);
+            if (loss && !vehicle) lose(loss);
+        } else {
+            if (!vehicle) lose(-(result & 0x4000 ? pond->harm_afloat : pond->harm));
+            if (pond->flags & 3) {
+                poison = 0;
+                cold = shift(cold, pond->flags & 1 ? -4 : 4);
+            } else {
+                poison = pond->flags & 4 ? shift(poison, -4) : 0;
+                cold = 0;
+            }
+        }
+    }
     hit &= 0xffff0000;
     effects |= def_.protection;
 }
@@ -279,11 +309,31 @@ bool Actor::press(Actor& target) const
     return !(target.take_hit(0x10, def_.health / 32, right) & (kNoEffect | kStopped));
 }
 
+// `result` is still last tick's here and below, as in the original.
+const Weapon* Actor::gun() const { return shoots_crouched && !(result & kCrouching) ? nullptr : weapon; }
+
+bool Actor::throw_bomb(int dx)
+{
+    if (!bombs) return throw_ticks = 0, false;
+    throw_ticks = uint8_t(throw_ticks ? throw_ticks - 1 : bombs->cooldown);
+    if (throw_ticks != bombs->fire_at) return true;
+    Launch l;
+    l.x = body.x + (right ? -def_.throw_x : def_.throw_x);
+    l.y = body.y + def_.throw_y;
+    l.right = right;
+    l.vx = dx >> 1;
+    l.floor = uint8_t((floor_before & 0x41) | (floor_before & 0xe ? 10 : 0));
+    l.floor_y = floor_y;
+    thrown = l;
+    return true;
+}
+
 bool Actor::shoot(int dx)
 {
-    if (!weapon) return shoot_ticks = 0, false;
-    if (shoot_ticks == 0 || --shoot_ticks == 0) shoot_ticks = uint8_t(weapon->cooldown);
-    if (shoot_ticks != weapon->fire_at) return true;
+    const Weapon* w = gun();
+    if (!w) return shoot_ticks = 0, false;
+    if (shoot_ticks == 0 || --shoot_ticks == 0) shoot_ticks = uint8_t(w->cooldown);
+    if (shoot_ticks != w->fire_at) return true;
     int at = anim.slope;
     if (right)
         at = at + 6 < 12 ? at + 6 : at == 6 ? 6 : at - 6;
@@ -292,7 +342,6 @@ bool Actor::shoot(int dx)
     Launch l;
     l.x = body.x + (right ? -def_.muzzle[at][0] : def_.muzzle[at][0]);
     l.y = body.y + def_.muzzle[at][1];
-    // `result` is still last tick's, as in the original.
     if ((result & kCrouching) && (at == 0 || at == 6)) l.y = body.y - ((body.y - l.y) >> 2);
     l.right = right;
     l.slope = anim.slope;
@@ -867,11 +916,31 @@ bool Actor::move(const Rock& rock, const Decide& decide)
     const bool may_shoot = !(r & kNoShooting) && (def_.flags & 0x200);
     if (shoot_ticks == 0) {
         if ((intent & kWantShoot) && may_shoot && shoot(dx)) r |= kShooting, variant |= 1;
-    } else if (weapon && ((intent & kWantShoot) || shoot_ticks >= weapon->keep) && may_shoot && shoot(dx)) {
+    } else if (gun() && ((intent & kWantShoot) || shoot_ticks >= gun()->keep) && may_shoot && shoot(dx)) {
         r |= kShooting;
         variant |= 1;
     } else {
         shoot_ticks = 0;
+    }
+    const bool may_throw = !(r & kNoThrowing) && (def_.flags & 0x400);
+    if (throw_ticks) {
+        r |= kThrowing;
+        if (!bombs || (!(intent & (kWantBomb | kWantBombHeld)) && throw_ticks < bombs->keep) || !may_throw) {
+            throw_ticks = 0;
+            status &= ~kThrowHeld;
+        } else {
+            if (!anim.finished(motions_) && (anim.variant & 2)) variant |= 2;
+            throw_bomb(dx);
+        }
+    } else if (intent & kWantBombHeld) {
+        status |= kThrowReady;
+    } else if ((status & kThrowReady) || (intent & kWantBomb)) {
+        if (may_throw && throw_bomb(dx)) {
+            if (status & kThrowReady) status |= kThrowHeld;
+            r |= kThrowing;
+            variant |= 2;
+        }
+        status &= ~kThrowReady;
     }
     const bool moved = b.x != body.x || b.y != body.y;
     if (moved) {
