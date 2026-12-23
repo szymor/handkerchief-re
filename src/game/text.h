@@ -12,4 +12,12 @@ int text_width(const std::string& line);
 void draw_text_centered(Canvas& canvas, const std::string& text, int x, int bottom, int line_height, uint8_t color,
                         uint8_t edge);
 
+// Text in a speech balloon: lines centred on x from `top` down, 15 pixels apart,
+// with one more pixel between letters and a black shadow to the right.
+void draw_speech(Canvas& canvas, const std::string& text, int x, int top, uint8_t color);
+struct TextSize {
+    int width = 0, height = 0;
+};
+TextSize speech_size(const std::string& text);  // 0x410c13
+
 }  // namespace hdk

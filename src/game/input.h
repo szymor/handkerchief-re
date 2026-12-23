@@ -16,6 +16,7 @@ enum Button : uint32_t {
     kCrouch = 1 << 8,
     // Only for menus. The original reads these keys apart from the game's own.
     kConfirm = 1 << 16,
+    kPause = 1 << 17,  // F1
 };
 
 // Turns held buttons into menu steps (0x411690, 0x4114f9).

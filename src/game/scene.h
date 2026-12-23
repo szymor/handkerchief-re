@@ -70,9 +70,20 @@ public:
     // Weather and switches stay as they were in the level the player came from.
     void continue_from(const Scene& from);
     void set_switch(const std::string& name, int value) { switches_[name] = value; }
-    // The first exit or placed item there that a player may use (0x42a226).
+    // The first exit, sign or placed item there that a player may use (0x42a226).
     // `switched`: the player pressed the switch key.
-    const Object* usable(const Rect& who, bool switched, bool right) const;
+    const Object* usable(const Rect& who, bool switched, bool right);
+    // Something with a word above it that can be read or used: CMapKey.
+    struct Sign {
+        std::string label;       // shown while the player stands there
+        uint8_t label_color = 0;
+        Rect rect;
+        uint32_t message = 0;    // text in HDKWIN.exe; 0: none
+        int balloon_x = 0, balloon_y = 0;
+        uint32_t balloon_tiles = 0;
+        bool hidden = false;     // by its switch
+    };
+    std::optional<Sign> sign(const Object& o);
     void take(const Object& item) { taken_.insert(&item); }
     uint32_t item_definition(const Object& item);  // 0 if unknown
     Rock& rock() { return rock_; }
@@ -80,6 +91,7 @@ public:
     const Conditions& conditions() const { return conditions_; }
     bool condition(uint32_t flags, const std::string& name) const;  // 0x42970e
     std::optional<Pond> pond_at(const Rect& r);  // 0x41c877
+    Shower shower() const;
     // Names in the level that have no entry in HDKWIN.exe.
     const std::vector<std::string>& problems() const { return problems_; }
 

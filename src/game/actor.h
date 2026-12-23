@@ -162,6 +162,11 @@ struct Footstep {
     bool right = false;
 };
 
+struct Shower {
+    int rain = 0;  // 0-2
+    int harm = 0;  // change of health per tick; worse in the wind (0x46e2a8)
+};
+
 // What a pond does to those in it (0x47c658 list).
 struct Pond {
     uint32_t flags = 0;             // +0: 1 cold, 2 hot, 4 poisonous
@@ -189,13 +194,14 @@ public:
     void charge_bomb();            // in 0x42eb46: health goes into the bomb while the button is held
     void drop_charge();            // 0x42ed5b
     // The end of 0x418e47: poison, cold and heat, and the pond it was in if any.
-    // Not included: harm from rain.
-    void end_tick(const Pond* pond = nullptr);
+    // Rain falls on those under the open sky.
+    void end_tick(const Pond* pond = nullptr, const Shower& shower = {});
 
     bool touches(const Rect& r) const;  // 0x419818: can be seen or hit there
     // Takes a hit from the given side; returns bits as 0x41cc9b does.
     enum Hit : uint32_t { kNoEffect = 1, kStopped = 2, kKilled = 4, kArmour = 8, kUseless = 0x52 };
-    uint32_t take_hit(uint32_t kind, int damage, bool from_left);
+    // `rain`: heavy rain keeps off poison, acid, cold and heat, as water does.
+    uint32_t take_hit(uint32_t kind, int damage, bool from_left, int rain = 0);
     Actor* bearer = nullptr;  // the last follower takes the damage (0x41cbcf)
     void change_health(int by);  // 0x41cf3b
     // Enemies hurt whoever they touch, every tick (in 0x418e47). True if it did.

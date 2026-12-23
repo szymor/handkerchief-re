@@ -1,7 +1,7 @@
 // A running level: the player, the camera and the scenery.
 //
-// Still missing (docs/porting-plan.md, milestone 4): the opening scene, the
-// other enemies, harm from rain.
+// Still missing (docs/porting-plan.md, milestone 4): the opening scene and the
+// other enemies.
 #pragma once
 #include <list>
 #include <map>
@@ -44,6 +44,8 @@ private:
         PostControl control;    // of an enemy
         int ammo = 0, ammo_max = 0;  // +0x118, +0x11c; only counted for followers
         int ticks = 0;          // until a waiting one is an enemy again; how long a ghost has followed
+        std::string speech = {};  // of a ghost: what it says once it has joined
+        uint32_t speech_tiles = 0;
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -52,9 +54,13 @@ private:
         uint32_t frame;
         bool rises = false;
         int ticks = 0;  // 0: gone after one round
-        int fraction_x = 0, fraction_y = 0, vx = 0;
+        int fraction_x = 0, fraction_y = 0, vx = 0, vy = -0x10000;
         int follows = -1;     // id of a character (CFlashPos)
         bool behind = false;  // the characters
+        std::string text = {};  // a speech balloon (CSpBalSMOKE 0x447c2b)
+        uint32_t tiles = 0;   // its picture
+        int columns = 0, rows = 0;
+        Rect balloon() const { return {x - (columns + 2) * 8, y - rows * 16 - 51, x + (columns + 2) * 8, y}; }
     };
     struct Place {  // a level, kept as it was left
         Scene scene;
@@ -74,6 +80,7 @@ private:
     void update_items();
     void draw(Canvas& canvas);
     void draw_player(Canvas& canvas);
+    void draw_label(Canvas& canvas, const std::string& text, uint8_t color, const Rect& over);
     int weapon_kind() const;
     void tint();
     void follow();
@@ -91,6 +98,9 @@ private:
     void update_squad();
     void update_player(uint32_t input);
     void update_effects();
+    void say(int x, int y, const std::string& text, uint32_t tiles, int ticks, int vx, int vy);
+    void draw_balloon(Canvas& canvas, const Effect& e);
+    void stand_at(const Object* sign);
     void update_shots(int list);
     void update_blasts(int list);
     void burst(const Shot& s, int list, int x, int y);
@@ -119,6 +129,11 @@ private:
     Soldiers squad_;  // followers, in the order they walk; the first lends its weapon
     int next_id_ = kPlayerId + 1;
     int followers_before_ = 0;
+    const Object* sign_ = nullptr;  // which the player stands at
+    int sign_ticks_ = 0;  // its label shows for the first 99
+    bool sign_read_ = false;
+    bool paused_ = false;
+    int paused_frames_ = 0;
     bool swapped_ = false;  // +0x104
     int name_ticks_ = 0;    // +0x12c: shows the weapon's name
     uint32_t charge_handle_ = 0;

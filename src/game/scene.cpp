@@ -11,7 +11,8 @@ namespace {
 // Name tables in HDKWIN.exe.
 constexpr uint32_t kExitDefs = 0x47c360, kPondDefs = 0x47c658, kItemDefs = 0x47fcd8, kBillboardDefs = 0x485fc8,
                    kPlateDefs = 0x486040, kFarceDefs = 0x4862a0, kSwitchDefs = 0x4862d0, kMapKeyDefs = 0x4864c8,
-                   kTrapDefs = 0x486f98, kVendingDefs = 0x487160, kZeppelinDefs = 0x487eb0;
+                   kTrapDefs = 0x486f98, kVendingDefs = 0x487160, kZeppelinDefs = 0x487eb0,
+                   kMessages = 0x486530, kBalloonColors = 0x486608;
 constexpr uint32_t kNetBillboardFrames = 0x486020, kNumberPlates = 0x496480;
 constexpr uint32_t kPoleTwoUnits = 0x491a88, kPoleOneUnit = 0x491ab0;
 
@@ -153,19 +154,21 @@ void Scene::continue_from(const Scene& from)
     set_conditions(c);
 }
 
-const Object* Scene::usable(const Rect& who, bool switched, bool right) const
+const Object* Scene::usable(const Rect& who, bool switched, bool right)
 {
     const auto fits = [&](const Object& o) {
         const uint32_t flags = uint32_t(o.num.count("gimk") ? o.num.at("gimk") : 0);
         if (flags & 0x280000) return false;                     // off, or only for enemies
         if ((flags & 0x10000) && !switched) return false;       // a door
         if ((flags & 0x60000) && right == bool(flags & 0x20000)) return false;
-        const Rect r = o.has_rect ? Rect{o.x + o.rect[2], o.y + o.rect[3], o.x + o.rect[2] + o.rect[0], o.y + o.rect[3] + o.rect[1]}
-                                  : Rect{o.x - 8, o.y - 8, o.x + 8, o.y + 8};
+        const std::optional<Sign> s = o.cls == "CMapKey" ? sign(o) : std::nullopt;
+        const Rect r = s            ? s->rect
+                       : o.has_rect ? Rect{o.x + o.rect[2], o.y + o.rect[3], o.x + o.rect[2] + o.rect[0], o.y + o.rect[3] + o.rect[1]}
+                                    : Rect{o.x - 8, o.y - 8, o.x + 8, o.y + 8};
         return r.left < who.right && who.left < r.right && r.top < who.bottom && who.top < r.bottom;
     };
     const auto search = [&](const auto& self, const Object& o) -> const Object* {
-        if ((o.cls == "CExit" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
+        if ((o.cls == "CExit" || o.cls == "CMapKey" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
         for (const Object& c : o.children)
             if (const Object* found = self(self, c)) return found;
         return nullptr;
@@ -175,6 +178,36 @@ const Object* Scene::usable(const Rect& who, bool switched, bool right) const
 }
 
 uint32_t Scene::item_definition(const Object& item) { return definition(item, kItemDefs); }
+
+std::optional<Scene::Sign> Scene::sign(const Object& o)
+{
+    const uint32_t def = definition(o, kMapKeyDefs);
+    if (!def) return {};
+    const Exe& exe = assets_.exe;
+    Sign s;
+    const uint32_t label = exe.u32(def + 12);
+    s.label = exe.str(exe.u32(label));
+    s.label_color = uint8_t(exe.u32(label + 8));
+    if (o.has_rect) {
+        s.rect = {o.x + o.rect[2], o.y + o.rect[3], o.x + o.rect[2] + o.rect[0], o.y + o.rect[3] + o.rect[1]};
+    } else if (exe.u32(def) == 4) {  // 0x447813: only its coin slot
+        s.rect = {o.x - 20, o.y - 48, o.x + 20, o.y - 44};
+    } else {  // 8 pixels less than the picture on every side
+        Rect all;
+        for (const Tile& t : frame_at(exe.u32(def + 4))) {
+            const Rect16 size = assets_.tile_rect(t.id);
+            const Rect r{t.dx, t.dy, t.dx + size.w, t.dy + size.h};
+            all = all.left == all.right ? r : Rect{std::min(all.left, r.left), std::min(all.top, r.top), std::max(all.right, r.right), std::max(all.bottom, r.bottom)};
+        }
+        s.rect = {o.x + all.left + 8, o.y + all.top + 8, o.x + all.right - 8, o.y + all.bottom - 8};
+    }
+    s.message = exe.lookup(kMessages, o.text.at("message")).value_or(0);
+    s.balloon_tiles = exe.lookup(kBalloonColors, o.text.at("color")).value_or(0x8145);
+    s.balloon_x = o.x + int(exe.u32(def + 16));
+    s.balloon_y = o.y + int(exe.u32(def + 20));
+    s.hidden = o.num.at("hideWhen") >> switch_value(o.text.at("switch")) & 1;
+    return s;
+}
 
 void Scene::step_weather()
 {
@@ -370,6 +403,12 @@ int Scene::pond_depth(const Object& o) const  // 0x42d4e0, in units of 4 pixels
 {
     const auto level = height_value(o.text.at("switch"));
     return level ? std::clamp((o.y + o.rect[3] - *level) >> 2, 0, int(o.grid.height) * 10 - 1) : 0;
+}
+
+Shower Scene::shower() const
+{
+    const int rain = conditions_.rain;
+    return {rain, int(assets_.exe.u32(0x46e2a8 + 4 * uint32_t(rain * 3 + conditions_.wind)))};
 }
 
 std::optional<Pond> Scene::pond_at(const Rect& r)

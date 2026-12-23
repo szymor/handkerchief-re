@@ -358,16 +358,16 @@ void Actor::hurt(int amount, uint32_t side)  // 0x41cfaa
     (bearer ? *bearer : *this).change_health(-amount);
 }
 
-void Actor::end_tick(const Pond* pond)
+void Actor::end_tick(const Pond* pond, const Shower& shower)
 {
-    const auto fade = [](int v) { return v < 0 ? std::min(v + 2, 0) : std::max(v - 2, 0); };
+    const auto fade = [](int v, int by) { return v < 0 ? std::min(v + by, 0) : std::max(v - by, 0); };
     const auto shift = [](int v, int by) { return std::clamp(v + by, -200, 200); };
     if (health && !(def_.traits & 0x80000000) && !(status & kUntouchable)) {
         const bool vehicle = def_.traits & kCrouchThrows;
         if (!pond || (status & 0x200)) {
             const int loss = (cold ? 0x400 : 0) + (poison ? 0x4000 : 0);
-            cold = fade(cold);
-            poison = fade(poison);
+            cold = fade(cold, 2);
+            poison = fade(poison, 2);
             if (loss && !vehicle) lose(loss);
         } else {
             // It hurts a group only once; followers get this mark from their leader.
@@ -382,6 +382,16 @@ void Actor::end_tick(const Pond* pond)
                 poison = pond->flags & 4 ? shift(poison, -4) : 0;
                 cold = 0;
             }
+        }
+        if (shower.rain && (result & kOpenSky) && (!pond || (result & kUnderWater))) {  // 0x419324
+            if (!(status & 0x200) && !vehicle && !(effects & 0x40000)) {
+                lose(-shower.harm);
+                effects |= 0x40000;
+            }
+            if (cold)
+                cold = fade(cold, shower.rain);
+            else
+                poison = fade(poison, shower.rain * 2);
         }
     }
     hit &= 0xffff0000;
@@ -407,8 +417,8 @@ void Actor::change_health(int by)
     if (by < 0 || health < max_health) health = std::clamp(health + by, 0, std::max(health, max_health));
 }
 
-// 0x41cc9b. Not included: rain washing off poison, acid, cold and heat.
-uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left)
+// 0x41cc9b
+uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left, int rain)
 {
     uint32_t out = def_.armour;
     if (!health || (status & kUntouchable)) return out | kNoEffect;
@@ -418,7 +428,7 @@ uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left)
         return kStopped;
     }
     if (def_.traits & 0x10000) damage /= def_.traits & 0x40000 ? 4 : 2;
-    const bool vehicle = def_.traits & kCrouchThrows, washed = result & kInWater;
+    const bool vehicle = def_.traits & kCrouchThrows, washed = (result & kInWater) || ((result & kOpenSky) && rain == 2);
     // One of the two may act at a time, and its opposite does nothing.
     const auto affect = [&](int& value, int other, int by, uint32_t immune) {
         if ((by > 0 ? value < 0 : value > 0) || other) {

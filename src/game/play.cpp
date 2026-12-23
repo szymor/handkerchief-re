@@ -28,6 +28,8 @@ constexpr Kind kKinds[] = {
 constexpr uint32_t kTurningBomb = 0x482590, kTurningBombFull = 0x48260c;
 constexpr uint32_t kGhostSoul = 0x4932e0, kArrival = 0x494160, kCharging = 0x492e48, kCharged = 0x492e18, kShield = 0x46ee20;
 constexpr uint32_t kWaitingMark = 0x46edf0, kNameArrow = 0x498e10, kBlinking = 0x50000;
+constexpr uint32_t kGhostMark = 0x493340, kPausedTile = 0x8019;
+constexpr uint8_t kSpeechColor = 0xd6;
 constexpr int kFullCharge = 0x140000, kMostFollowers = 5, kGhostLife = 749, kWait = 125;
 
 constexpr std::pair<const char*, PostControl::Kind> kControls[] = {
@@ -113,6 +115,9 @@ void Play::enter(const std::string& level)  // 0x425fc3
     for (auto& list : blasts_) list.clear();
     effects_.clear();
     items_.clear();
+    sign_ = nullptr;
+    sign_ticks_ = 0;
+    sign_read_ = false;
     announce();
 }
 
@@ -167,6 +172,14 @@ void Play::spawn()
         }
         PostControl c(control->second, post_of(m));
         here_->enemies.push_back({next_id_++, std::move(a), c, kind->ammo, kind->ammo});
+        if (kind->def == kGhost && m.text.count("message")) {  // CCastMKsp, 0x44691e
+            Soldier& s = here_->enemies.back();
+            s.speech_tiles = assets_.exe.lookup(0x486608, m.text.at("color")).value_or(0x8145);
+            if (const auto id = assets_.exe.lookup(0x486530, m.text.at("message"))) s.speech = assets_.exe.resource_string(*id);
+            const auto key = assets_.exe.lookup(0x486410, m.text.at("special"));
+            const size_t gap = s.speech.find("%s");
+            if (gap != std::string::npos) s.speech.replace(gap, 2, key && *key == 1 ? "Z" : key && *key == 2 ? "X" : key && *key == 3 ? "C" : "");
+        }
         if (m.num.at("flags") & 0x100) {
             flash(kArrival, m.x, m.y);
             effects_.back().behind = true;
@@ -318,7 +331,11 @@ void Play::update_squad()  // 0x4196af
             continue;
         }
         const std::optional<Pond> pond = a.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
-        a.end_tick(pond ? &*pond : nullptr);
+        a.end_tick(pond ? &*pond : nullptr, here_->scene.shower());
+        if (!s->speech.empty() && a.health && (a.result & 0x2003) == 3) {  // 0x431eb8
+            sound_at(0x43, a.body.x, a.body.y, 0, any_pitch());
+            say(a.body.x, a.body.y - 32, std::exchange(s->speech, {}), s->speech_tiles, 400, 0, -0x5555);
+        }
     }
 }
 
@@ -346,26 +363,81 @@ void Play::flash(uint32_t sequence, int x, int y)
     effects_.push_back(e);
 }
 
+// 0x447c2b. The balloon grows upwards and to both sides from its tail at x, y.
+void Play::say(int x, int y, const std::string& text, uint32_t tiles, int ticks, int vx, int vy)
+{
+    Effect e{x, y, {}, 0};
+    const TextSize size = speech_size(text);
+    e.text = text;
+    e.tiles = tiles;
+    e.columns = std::max(size.width - 1, 0) / 16;
+    e.rows = std::max(size.height - 1, 0) / 16;
+    e.ticks = ticks + 1;
+    e.rises = e.behind = true;
+    e.vx = vx, e.vy = vy;
+    effects_.push_back(std::move(e));
+}
+
+void Play::draw_balloon(Canvas& canvas, const Effect& e)  // 0x44824c
+{
+    const int dx = canvas.area().left - camera_x_, dy = canvas.area().top - camera_y_;
+    const Rect box = e.balloon();
+    for (int row = 0; row < e.rows + 2; ++row)
+        for (int column = 0; column < e.columns + 2; ++column) {
+            const auto part = [](int i, int inner) { return i == 0 ? 0 : i <= inner ? 1 : 2; };
+            const int first = row == 0 ? 7 : row <= e.rows ? 4 : 1;
+            assets_.draw_tile(canvas, e.tiles + uint32_t(first + part(column, e.columns)), box.left + column * 16 + dx, box.top + row * 16 + dy);
+        }
+    assets_.draw_tile(canvas, e.tiles, e.x + dx, e.y - 16 + dy);
+    const int height = box.bottom - box.top;
+    draw_speech(canvas, e.text, e.x + dx, e.y + (height - speech_size(e.text).height - 16) / 2 - height + 1 + dy, kSpeechColor);
+}
+
+// 0x44714c: pressing the switch key at a sign shows its message, once until the
+// player walks away. Not included: what else such things do (saving, keys).
+void Play::stand_at(const Object* o)
+{
+    if (o != sign_) sign_ticks_ = 0, sign_read_ = false;
+    sign_ = o;
+    if (!o) return;
+    if (!(player_.intent & 0x10)) {
+        sign_ticks_ = std::min(sign_ticks_ + 1, 100);
+        return;
+    }
+    if (std::exchange(sign_read_, true)) return;
+    const auto s = here_->scene.sign(*o);
+    if (!s || !s->message) return;
+    say(s->balloon_x, s->balloon_y, assets_.exe.resource_string(s->message), s->balloon_tiles, 150, 0, -0x5555);
+    sounds_.play(0x51);
+}
+
 void Play::update_effects()
 {
     const Wind blow = wind();
     std::erase_if(effects_, [&](Effect& e) {
-        if (!e.ticks && e.anim.finished(motions_)) return true;
+        if (e.text.empty() && !e.ticks && e.anim.finished(motions_)) return true;
         if (e.follows >= 0) {
             const Actor* who = find_friend(e.follows);
             if (!who) return true;
             e.x = who->body.x, e.y = who->body.y;
         }
-        e.frame = e.anim.advance(motions_, e.frame);
+        if (e.text.empty()) e.frame = e.anim.advance(motions_, e.frame);
         if (!e.rises) return false;
-        if (e.y < 0) return true;
+        if (e.y < 0 && e.text.empty()) return true;
         int push = 0;  // 0x416566
-        if (blow.strength && here_->scene.rock().open_sky(e.x, e.y)) push = (blow.strength == 2 ? 0x40000 : 0x18000) * (blow.left ? -1 : 1);
+        if (!e.text.empty()) {  // 0x4486b9
+            const Rect r = e.balloon();
+            if (blow.strength && here_->scene.rock().open_sky((r.left + r.right) / 2, (r.top + r.bottom) / 2)) push = (blow.strength == 2 ? 0x18000 : 0x10000) * (blow.left ? -1 : 1);
+        } else if (blow.strength && here_->scene.rock().open_sky(e.x, e.y)) {
+            push = (blow.strength == 2 ? 0x40000 : 0x18000) * (blow.left ? -1 : 1);
+        }
         e.vx = push < e.vx ? std::max(e.vx - 0x4000, push) : std::min(e.vx + 0x4000, push);
         e.fraction_x += e.vx;
         e.x += e.fraction_x >> 16;
         e.fraction_x &= 0xffff;
-        --e.y;
+        e.fraction_y += e.vy;
+        e.y += e.fraction_y >> 16;
+        e.fraction_y &= 0xffff;
         return e.ticks > 0 && --e.ticks == 0;
     });
 }
@@ -376,6 +448,7 @@ const Rock* Play::use()
     Scene& scene = here_->scene;
     pick_up();
     const Object* o = scene.usable(player_.body.rect(), player_.intent & 0x10, player_.right);
+    stand_at(o && o->cls == "CMapKey" ? o : nullptr);
     if (!o) {
         if (player_.intent & 0x10) swap();
         return nullptr;
@@ -384,6 +457,7 @@ const Rock* Play::use()
         go_through(*o);
         return &here_->scene.rock();
     }
+    if (o->cls == "CMapKey") return nullptr;
     if (const uint32_t definition = scene.item_definition(*o)) {  // 0x445137
         const ItemDef item = load_item(assets_.exe, definition);
         take(item, item.amount);
@@ -416,7 +490,7 @@ void Play::go_through(const Object& exit)  // 0x42a917
 }
 
 // 0x43ac97, 0x42f03d, 0x42e3f1. What the player has no use for goes to the
-// followers in turn (0x41e7bf). Not included: the special pieces (kind 6).
+// followers in turn (0x41e7bf). Medals (kind 6) do nothing, as in the original.
 void Play::take(const ItemDef& item, int amount)
 {
     const auto sparkle = [&](uint32_t sequence, int id) {
@@ -543,7 +617,7 @@ void Play::update_shots(int list)
         if (!s.fly(here_->scene.rock(), wind())) return true;
         const auto strike = [&](Actor& target) {  // 0x428526
             if (!target.touches(s.body.rect())) return false;
-            const uint32_t effect = target.take_hit(w.damage_kind, s.damage, s.vx > 0);
+            const uint32_t effect = target.take_hit(w.damage_kind, s.damage, s.vx > 0, here_->scene.conditions().rain);
             if (effect & Actor::kNoEffect) return false;
             for (Soldier& e : here_->enemies)
                 if (e.id == s.owner) e.control.on_target_hit();
@@ -584,7 +658,7 @@ void Play::update_blasts(int list)
     std::erase_if(blasts_[list], [&](Blast& b) {
         const auto burn = [&](Actor& who) {
             if (!b.damage || !who.touches(b.area)) return false;
-            who.take_hit(b.weapon->blast_kind, b.damage, b.right);
+            who.take_hit(b.weapon->blast_kind, b.damage, b.right, here_->scene.conditions().rain);
             return true;
         };
         if (list == 0) {
@@ -604,6 +678,7 @@ void Play::update_enemies()
         Actor& a = e->actor;
         const bool ghost = a.def().va == kGhost;
         const Squad targets = squad();
+        const Rect stood = a.body.rect();
         a.begin_tick();
         a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t floor, uint32_t now) { return e->control.decide(a, floor, now, targets, tick_, machine_); }));
         a.status |= 0x200;
@@ -621,7 +696,8 @@ void Play::update_enemies()
         }
         Actor* near = first_at(targets, a.body.rect());
         if (near && !ghost) a.press(*near);
-        a.end_tick();
+        const std::optional<Pond> pond = a.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
+        a.end_tick(pond ? &*pond : nullptr, here_->scene.shower());
         if (ghost && near && squad_.size() < 15) join(here_->enemies, e, true);  // 0x42e548
     }
 }
@@ -656,7 +732,11 @@ int Play::enemy_state() const
 void Play::step(Canvas& canvas, uint32_t buttons)
 {
     const uint32_t input = with_pressed(buttons, held_);
-    held_ = buttons & kActionBits;
+    if (!pause_ && (buttons & kPause & ~held_)) {  // 0x454908
+        paused_ = !paused_;
+        paused_frames_ = 0;
+    }
+    held_ = buttons & (kActionBits | kPause);
     if (pause_) {  // 0x454908
         if (jingle_ >= 0) sounds_.play(std::exchange(jingle_, -1));
         if (banner_) --banner_;
@@ -668,6 +748,13 @@ void Play::step(Canvas& canvas, uint32_t buttons)
         assets_.palette.clear_offsets();
         const std::string& name = here_->scene.level().name;
         if (banner_) hud_.draw_announcement(canvas, machine_, name[0] - 'a', name[1] - '0');
+        return;
+    }
+
+    if (paused_) {  // the picture goes on, without the game
+        tint();
+        draw(canvas);
+        if (--paused_frames_ & 12) assets_.draw_tile(canvas, kPausedTile, Canvas::kWidth / 2 - assets_.tile_rect(kPausedTile).w / 2, kTop + kViewHeight / 2 - 64);
         return;
     }
 
@@ -745,7 +832,7 @@ void Play::update_player(uint32_t input)
         return;
     }
     const std::optional<Pond> pond = player_.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
-    player_.end_tick(pond ? &*pond : nullptr);
+    player_.end_tick(pond ? &*pond : nullptr, here_->scene.shower());
     if (!master_) {  // 0x43a8b7: this form cannot charge bombs
         player_.status &= ~0x60u;
         player_.health += std::exchange(player_.charge, 0);
@@ -787,9 +874,17 @@ void Play::draw(Canvas& canvas)
         person(s.actor);
     }
     for (const Item& i : items_) sprite(i.frame, 0, i.ball.body.x, i.ball.body.y);
+    if (sign_ && sign_ticks_ > 0 && sign_ticks_ < 100)
+        if (const auto s = here_->scene.sign(*sign_); s && !s->hidden) draw_label(canvas, s->label, s->label_color, s->rect);
     for (const Effect& e : effects_)
-        if (e.behind) sprite(e.frame, 0, e.x, e.y);
-    for (const Soldier& e : here_->enemies) person(e.actor);
+        if (e.behind && !e.text.empty())
+            draw_balloon(canvas, e);
+        else if (e.behind)
+            sprite(e.frame, 0, e.x, e.y);
+    for (const Soldier& e : here_->enemies) {
+        if (!e.speech.empty() && (machine_.frame & 0x20)) sprite(kGhostMark, 0, e.actor.body.x, e.actor.body.y - 32);  // 0x431e3f
+        person(e.actor);
+    }
     draw_player(canvas);
     for (const auto& list : shots_)
         for (const Shot& s : list) sprite(s.frame, 0, s.body.x, s.body.y);
@@ -812,6 +907,14 @@ int Play::weapon_kind() const
     return def == kFriendGunner ? 2 : def == kFriendBomber ? 1 : 0;
 }
 
+// A word and an arrow above something (0x446e4d).
+void Play::draw_label(Canvas& canvas, const std::string& text, uint8_t color, const Rect& over)
+{
+    const int x = (over.left + over.right) / 2, y = over.top - 16;
+    here_->scene.draw_sprite(canvas, camera_x_, camera_y_, kNameArrow, 0, x, y);
+    draw_text_centered(canvas, text, x - camera_x_ + canvas.area().left, y - camera_y_ + canvas.area().top, 0, color, 0);
+}
+
 void Play::draw_player(Canvas& canvas)  // 0x42e95a
 {
     const auto sprite = [&](uint32_t frame, uint32_t base, int x, int y) {
@@ -824,11 +927,8 @@ void Play::draw_player(Canvas& canvas)  // 0x42e95a
     if (shield_ && ((machine_.frame & 1) || shield_ > 25)) sprite(kShield, 0, b.x, b.y + (player_.result & 0x40000000 ? 12 : 0));
     if (name_ticks_ && !weapon_kind()) name_ticks_ = 0;
     if (name_ticks_) {
-        const Rect r = b.rect();
-        const int x = (r.left + r.right) / 2, y = r.top - 16;
         const WeaponLabel label = weapon_label(assets_.exe, weapon_kind());
-        sprite(kNameArrow, 0, x, y);
-        draw_text_centered(canvas, label.name, x - camera_x_ + canvas.area().left, y - camera_y_ + canvas.area().top, 0, label.color, 0);
+        draw_label(canvas, label.name, label.color, b.rect());
     }
     sprite(player_.frame, player_.tile_base, b.x, b.y);
 }

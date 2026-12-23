@@ -95,13 +95,13 @@ console the user must be allowed to read `/dev/input` (group `input`).
 ### 4. One playable level (`a0`)
 This is the main risk check: can we match the original's movement and enemies?
 - [x] Player movement, jumping, climbing, swimming and terrain collision
-- [ ] Weapons, projectiles, damage and effects (only harm from rain is missing)
+- [x] Weapons, projectiles, damage and effects
 - [x] Ghosts and the squad: followers, bombs that turn enemies, borrowed weapons
 - [x] One enemy type with its behaviour (pistol soldier; also the gunner and the bomber)
 - [ ] Title screen squad in place of the stand-in
 - [x] Camera
 - [x] HUD, items, level exit
-- [ ] Speech balloons, the pause key and special pieces (item kind 6)
+- [x] Signs, speech balloons and the pause key
 - [ ] Opening scene of a new game
 - [x] Compare player and camera positions tick by tick with the original
 - [x] The same comparison for enemies and projectiles (those ported so far)

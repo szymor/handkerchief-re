@@ -420,9 +420,34 @@ projectiles and explosions.
 
 - The other four recordings were made with an immune player, so their health was
   not compared.
-- Never seen in a recording: poison, cold, rain, and explosions hurting enemies.
+- Never seen in a recording: poison, cold, and explosions hurting enemies.
 - Checked by eye only: flashes, smoke, the halo, and how sounds are placed.
 - For the game running freely instead of tick by tick, see the next section.
+
+**Harm from rain** (`0x419324`): under the open sky it costs 512 health units per tick in
+light rain and 1024 in heavy rain, times 2 or 4 with the wind (table `0x46e2a8`; 65536
+units are one point). It hits a group once, not enemies or vehicles, and washes off cold,
+heat, poison and acid, which heavy rain also keeps away (`0x41cc9b`). Rain only falls
+while the level's `weather` switch is on. Two recordings with that switch forced on
+(1,291 ticks) agree with the port; the player's health was compared in one of them.
+
+### Signs, speech and the pause key
+- **Signs** are `CMapKey` objects (table `0x4864c8`), like save boxes and key holes. While
+  the player stands at one, its word ("CLICK!") shows for 99 ticks (`0x446e4d`). The
+  switch key opens its message, once until the player walks away (`0x44714c`). Standing
+  at one also keeps the switch key from swapping followers.
+- **Messages** are string resources, found by name in the table at `0x486530`; colours are
+  in `0x486608`. `%s` stands for the name of a key.
+- **Balloons** (`CSpBalSMOKE`, `0x447c2b`, drawn by `0x44824c`) are built from ten 16-pixel
+  tiles around the text. They rise a third of a pixel per tick and drift with the wind
+  under the open sky: 150 ticks for signs, 400 for characters.
+- **Ghosts** carry a blinking mark until they join, then say their line as soon as they
+  stand on the ground (`0x431eb8`).
+- **Pause** is F1 (`0x454908`). The world stops, clouds go on, and "PAUSE" shows for 12 of
+  every 16 frames.
+
+Balloons of one sign and one ghost were compared for 344 ticks: place, time, colour and
+height agree. The ghost's is one tile wider in the port, because the font differs.
 
 ### The squad
 Up to five soldiers and ghosts follow the player. They sit in the player's own list of
@@ -485,6 +510,9 @@ to run with only the recorded keys and random position:
 - Farce scenes and vending machines take random numbers every tick, before the
   enemies. Until they are ported the random position differs from the original's.
   In `a0` the burnt house (`0x4444fb`) takes one number, or three when it smokes.
+
+Medals (`Medal0`, `Medal1`, kind 6) do nothing but vanish with a sound: no character's
+item handler knows that kind.
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is

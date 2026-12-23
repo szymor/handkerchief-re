@@ -29,6 +29,7 @@ uint32_t key_buttons(SDL_Scancode key)
     case SDL_SCANCODE_C: return kTurncoat | kConfirm;
     case SDL_SCANCODE_A: return kJump;
     case SDL_SCANCODE_S: return kCrouch;
+    case SDL_SCANCODE_F1: return kPause;
     case SDL_SCANCODE_RETURN:
     case SDL_SCANCODE_KP_ENTER:
     case SDL_SCANCODE_SPACE:
@@ -54,7 +55,7 @@ uint32_t pad_buttons(int button)
     case SDL_GAMEPAD_BUTTON_EAST: return kTurncoat;
     case SDL_GAMEPAD_BUTTON_NORTH: return kSwitch;
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return kCrouch;
-    case SDL_GAMEPAD_BUTTON_START: return kConfirm;
+    case SDL_GAMEPAD_BUTTON_START: return kConfirm | kPause;
     default: return 0;
     }
 }

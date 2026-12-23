@@ -9,6 +9,8 @@
 //               dropped items, the player's followers and the level's name
 //   HDK_TICKS   stop after this many ticks
 //   HDK_SAFE    if set, the player cannot die (the original's own -u switch)
+//   HDK_RAIN    tick at which the level's `weather` switch is turned on
+//   HDK_PAUSE   "tick": presses the pause key (F1) after that tick
 //   HDK_PLACE   "tick x y": moves the player there after that tick
 //   HDK_PLACE2  the same for a second time, with the followers behind the player
 #include <windows.h>
@@ -28,7 +30,8 @@ struct Record {
 
 struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
     int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile, 3: item, 4: level name,
-                                 // 5: follower (list: its place in the row), 6: waiting to join
+                                 // 5: follower (list: its place in the row), 6: waiting to join,
+                                 // 7: speech balloon
     unsigned at;
 };
 enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78, kFollowerSize = 0x130 };
@@ -155,6 +158,20 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     if (player) put_list(5, 0, player);
     put_list(6, 0, (const int*)stage[0x58 / 4]);
     put_list(6, 1, (const int*)stage[0x5c / 4]);
+    const int* effects = (const int*)stage[0x44 / 4];
+    for (int i = 0; i < effects[2]; ++i) {
+        const int* e = ((const int**)effects[1])[i];
+        if (e && *e == 0x472008) put(7, i, e, 0x90, 0, 0);  // CSpBalSMOKE
+    }
+    const int* conditions = (const int*)world[0x50 / 4];  // weather, then 12 bytes each: rain, wind, direction
+    if (conditions) put(8, 0, (const char*)conditions + 0x9c, 0x34, 0, 0);
+    const char* when = getenv("HDK_RAIN");
+    if (when && atoi(when) == tick) {
+        int* weather = (int*)(world[0x50 / 4] + 0x9c);
+        ((void(__attribute__((thiscall)) *)(void*, int))((int*)*weather)[0x14 / 4])(weather, 1);
+    }
+    when = getenv("HDK_PAUSE");
+    if (when && atoi(when) == tick) *(int*)(0x4aa148 + 0x20) = 1;
     char level[16] = {0};
     strncpy(level, (const char*)stage[0x74 / 4], sizeof level - 1);
     put(4, 0, level, sizeof level, 0, 0);
