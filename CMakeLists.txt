@@ -11,15 +11,19 @@ add_compile_options(-Wall -Wextra -Wconversion)
 
 # No SDL in the layers below.
 add_library(formats STATIC src/formats/bytes.cpp src/formats/bmp.cpp src/formats/exe.cpp src/formats/level.cpp
-            src/formats/save.cpp)
+            src/formats/save.cpp src/formats/wav.cpp)
 target_include_directories(formats PUBLIC src)
 
 add_executable(hdkcheck src/tools/hdkcheck.cpp)
 target_link_libraries(hdkcheck PRIVATE formats)
 
-add_library(game STATIC src/game/canvas.cpp src/game/scene.cpp)
+add_library(game STATIC src/game/canvas.cpp src/game/game.cpp src/game/machine.cpp src/game/scene.cpp
+            src/game/sound.cpp src/game/text.cpp src/game/title.cpp)
 target_link_libraries(game PUBLIC formats)
 
 find_package(SDL3 REQUIRED CONFIG)
 add_executable(hdkview src/tools/hdkview.cpp)
 target_link_libraries(hdkview PRIVATE game SDL3::SDL3)
+
+add_executable(hdk src/platform/main.cpp src/platform/mixer.cpp src/platform/platform.cpp src/platform/replay.cpp)
+target_link_libraries(hdk PRIVATE game SDL3::SDL3)

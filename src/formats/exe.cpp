@@ -15,11 +15,13 @@ Exe::Exe(const std::filesystem::path& path) : data_(read_file(path))
     r.seek(pe + 20);
     const uint32_t optional_size = r.u16();
     r.seek(pe + 24 + 28);
-    const uint32_t base = r.u32();
+    image_base_ = r.u32();
+    r.seek(pe + 24 + 96 + 2 * 8);  // third data directory: resources
+    resources_ = image_base_ + r.u32();
     for (int i = 0; i < count; ++i) {
         r.seek(pe + 24 + optional_size + uint32_t(i) * 40 + 12);
         const uint32_t rva = r.u32(), raw_size = r.u32(), raw = r.u32();
-        sections_.push_back({base + rva, raw_size, raw});
+        sections_.push_back({image_base_ + rva, raw_size, raw});
     }
     // The class record of CGame doubles as a check that this is the known build.
     if (str(u32(0x46e060)) != "CGame") throw FormatError("unknown HDKWIN.exe version: " + path.string());
@@ -74,6 +76,39 @@ std::optional<uint32_t> Exe::lookup(uint32_t table, const std::string& name) con
         if (!text) return {};
         if (str(text) == name) return value;
     }
+}
+
+std::string Exe::resource_string(uint32_t id) const
+{
+    // The tree has three levels: type, block of 16 strings, language.
+    constexpr uint32_t kStringType = 6, kSubdirectory = 0x80000000;
+    const auto entry = [&](uint32_t dir, std::optional<uint32_t> wanted) -> uint32_t {
+        Reader r = at(dir, 16);
+        r.seek(r.pos() + 12);
+        const int names = r.u16(), ids = r.u16();
+        for (int i = 0; i < names + ids; ++i) {
+            const uint32_t key = r.u32(), offset = r.u32();
+            if (!wanted || key == *wanted) return offset;
+        }
+        return 0;
+    };
+    uint32_t offset = entry(resources_, kStringType);
+    if (!(offset & kSubdirectory)) return {};
+    offset = entry(resources_ + (offset & ~kSubdirectory), id / 16 + 1);
+    if (!(offset & kSubdirectory)) return {};
+    offset = entry(resources_ + (offset & ~kSubdirectory), {});
+    if (!offset || (offset & kSubdirectory)) return {};
+    Reader r = at(image_base_ + u32(resources_ + offset), 2);
+    for (uint32_t skip = id % 16; skip; --skip) {
+        const size_t length = r.u16();
+        r.seek(r.pos() + length * 2);
+    }
+    std::string out;
+    for (int n = r.u16(); n > 0; --n) {
+        const uint16_t c = r.u16();
+        out += c < 256 ? char(c) : '?';
+    }
+    return out;
 }
 
 }  // namespace hdk

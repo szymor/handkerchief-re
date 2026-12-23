@@ -36,9 +36,10 @@ std::vector<std::filesystem::path> list_levels(const std::filesystem::path& root
 
 std::vector<uint32_t> to_rgb(const Canvas& canvas, const Assets& assets)
 {
+    const auto palette = assets.palette.shown();
     std::vector<uint32_t> out(canvas.pixels.size());
     for (size_t i = 0; i < out.size(); ++i) {
-        const Color c = assets.palette[canvas.pixels[i]];
+        const Color c = palette[canvas.pixels[i]];
         out[i] = 0xff000000u | uint32_t(c.r) << 16 | uint32_t(c.g) << 8 | c.b;
     }
     return out;
@@ -106,11 +107,12 @@ int run(int argc, char** argv)
     }
 
     Assets assets(argv[1]);
+    Machine machine(assets.exe);
     const auto files = list_levels(argv[1]);
     if (check) {
         int bad = 0;
         for (const auto& f : files) {
-            Scene s(assets, load_level(f));
+            Scene s(assets, machine, load_level(f));
             for (const std::string& p : s.problems()) {
                 std::printf("%s: %s\n", f.stem().string().c_str(), p.c_str());
                 ++bad;
@@ -124,7 +126,7 @@ int run(int argc, char** argv)
         if (SDL_strcasecmp(files[i].stem().string().c_str(), wanted.c_str()) == 0) current = i;
     if (current == files.size()) throw FormatError("no level called " + wanted);
 
-    auto scene = std::make_unique<Scene>(assets, load_level(files[current]));
+    auto scene = std::make_unique<Scene>(assets, machine, load_level(files[current]));
     start(scene->level());
     scene->set_conditions(cond);
     Canvas canvas;
@@ -145,6 +147,8 @@ int run(int argc, char** argv)
         return rgb;
     };
     if (!shot.empty()) {
+        scene->update();
+        machine.present();
         auto rgb = render();
         SDL_Surface* s = SDL_CreateSurfaceFrom(Canvas::kWidth, Canvas::kHeight, SDL_PIXELFORMAT_XRGB8888, rgb.data(),
                                                Canvas::kWidth * 4);
@@ -174,7 +178,7 @@ int run(int argc, char** argv)
     };
     const auto open = [&](size_t index) {
         current = index;
-        scene = std::make_unique<Scene>(assets, load_level(files[current]));
+        scene = std::make_unique<Scene>(assets, machine, load_level(files[current]));
         start(scene->level());
         scene->set_conditions(cond);
         x = 0;
@@ -211,7 +215,8 @@ int run(int argc, char** argv)
             x += (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]) * step;
             y += (keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP]) * step;
             clamp_view();
-            scene->step_animation();
+            scene->update();
+            machine.present();
             title();
             const auto rgb = render();
             SDL_UpdateTexture(texture, nullptr, rgb.data(), Canvas::kWidth * 4);

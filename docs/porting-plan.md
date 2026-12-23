@@ -72,19 +72,33 @@ and how we know a step is finished. Tick items off as they are done.
 drawn by the viewer matches the original.
 
 ### 3. Engine core
-- [ ] CMake project with the layers above; `game` builds without SDL
-- [ ] 640x480 8-bit frame buffer, palette, integer and fit-to-screen scaling
-- [ ] Fixed 25 Hz loop, keyboard and gamepad input, sound mixing
-- [ ] Runs from a text console through SDL's KMSDRM driver
-- [ ] Headless mode that replays recorded input and prints a state checksum
+- [x] CMake project with the layers above; `game` builds without SDL
+- [x] 640x480 8-bit frame buffer, palette, integer and fit-to-screen scaling
+- [x] Fixed 25 Hz loop, keyboard and gamepad input, sound mixing
+- [x] Runs from a text console through SDL's KMSDRM driver
+- [x] Headless mode that replays recorded input and prints a state checksum
 
 **Done when** the title screen and menu work on the desktop and from a console.
+
+Checked: on X11, on a bare console in a virtual machine (KMSDRM, keyboard and a
+virtual gamepad), and headless. Not checked: real gamepads, real console hardware.
+
+Left for later milestones, on purpose:
+- The squad on the title screen needs the character code (milestone 4). An
+  invisible stand-in moves the camera meanwhile (`Title::walk`).
+- New Game leads back to the logos until there is a level to play (milestone 4).
+- Continue and Network act as if cancelled until their screens exist.
+- The font is Liberation Sans, not MS Sans Serif, which cannot be shipped.
+
+Run it with `build/hdk GAME_DIR`; `build/hdk --help` lists the options. On a bare
+console the user must be allowed to read `/dev/input` (group `input`).
 
 ### 4. One playable level (`a0`)
 This is the main risk check: can we match the original's movement and enemies?
 - [ ] Player movement, jumping, climbing, swimming and terrain collision
 - [ ] Weapons, projectiles, damage and effects
 - [ ] One enemy type with its behaviour
+- [ ] Title screen squad in place of the stand-in
 - [ ] Camera, HUD, items, level exit
 - [ ] Compare positions tick by tick with the original under a debugger
 

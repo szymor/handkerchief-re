@@ -34,6 +34,10 @@ public:
     // Gives nothing for an unknown name.
     std::optional<uint32_t> lookup(uint32_t table, const std::string& name) const;
 
+    // A string from the resource section, as LoadStringA returns it. Characters
+    // outside Latin-1 become '?'. Empty if there is no such string.
+    std::string resource_string(uint32_t id) const;
+
 private:
     struct Section {
         uint32_t va, size, offset;
@@ -41,6 +45,8 @@ private:
     Reader at(uint32_t va, uint32_t bytes) const;
     Bytes data_;
     std::vector<Section> sections_;
+    uint32_t image_base_ = 0;
+    uint32_t resources_ = 0;  // address of the resource directory
 };
 
 }  // namespace hdk

@@ -235,7 +235,9 @@ Order (`0x424af8`, `0x42309e`): sky, `VISTA`, `STAGE`, `GIMK`, `EXIT`,
 - Sky number is entry `time * 2 + weather` of {0,1,2,2,3,3,4,4}. World J always
   uses time 3, which gives sky 4 with its separate moon (`0x42610a`).
 - The sky moves down at an eighth of the camera's speed, and sideways with the
-  wind by up to half a pixel or one pixel per drawn frame (`0x4479b7`).
+  wind. A step (`0x4479b7`) is up to half a pixel at wind 1 and one pixel at
+  wind 2. It runs **twice** per frame: in the world update (`0x424c01`) and again
+  while drawing (`0x447929`), so wind 1 gives one pixel per frame.
 - Tile animation channel 1 runs with any wind, 2 and 3 only with `windLR` 1 or 2.
 - Water is drawn in 40x40 cells, with its height in steps of 4 (`0x42cb76`).
 
@@ -272,6 +274,41 @@ The other 23 are the `objects` records.
 - Title menu: New Game, Continue, Network, Exit
 - A new game opens with the "Territory 'Gold Fish'" card
 - The player starts with 1000 money and a pistol
+
+### Start-up logos and title screen
+Outer loop `0x451399`: logos, title, then the game, and round again.
+
+- Logos (`0x4540c2`): XSIV, OPUS, ASK with sounds 0x61, 0x5e, 0x60. Any confirm
+  button skips all of them. Fades are 16 per frame and the hold is 110 frames;
+  OPUS also turns yellow and flashes white at the end (`0x453d70`).
+- The title (`0x455548`) is a real level, `t0`, drawn over the full 640x480. A
+  computer-controlled squad (`CZBoss` with `CCtrlDEMO`) starts at the `OUT` point
+  `0` or `1` and runs right. Two random numbers pick the start point and the followers.
+- When the squad passes x 8700 the title fades out and the logos start again
+  after 2 seconds (`0x455d87`).
+- The camera keeps the squad inside x 300-400, y 246-338 (`0x4565aa`).
+- The title fades in by 16 and out by 32 per frame. Music is sound 0x63, looped,
+  and fades by 4 dB per 40 ms.
+- Menu: tile frame at 220,342, 200x104 (`0x4142aa`); four entries 20 pixels
+  apart (`0x413824`); sounds 0x3f for moving, 0x4e for confirming. In menus Enter,
+  Space, Shift, Ctrl, Z, X and C all confirm (`0x411690`).
+- The copyright text is string resource 4, drawn by Windows in MS Sans Serif,
+  palette colour 0xd3 with a one-pixel 0x8f edge (`0x410b49`).
+
+**Check:** 47 frames into the title (tick 53 of the test input), sky, logo,
+scenery, ground and menu are pixel-identical to the original's captured title
+screen. Only the squad and the text differ. A 200 Hz recording of the original
+under Wine shows the camera moving 8 pixels and the sky 1 pixel in 80 of 81
+frames; the other frame moved twice as far, which is the frame-skip.
+
+### Sound
+- 105 sounds are listed at `0x4a5ba8` as {number, copies, name, flags}. `copies`
+  is how many can play at once; when all are busy a new one is dropped (`0x45cc88`).
+- Files come from `Wav`, or `Wav/8bit` if missing there (`0x45c406`). All are PCM.
+- Volume and pan are in 1/100 dB. A 40 ms timer runs the fades (`0x45c70b`).
+- Sounds with flag 2 (music, jingles) start two timer steps later in the original.
+  The port starts them at once.
+- Volume and pan by distance from the player are at `0x426a11` (not ported yet).
 
 ## Not yet traced
 - Physics constants and most class fields

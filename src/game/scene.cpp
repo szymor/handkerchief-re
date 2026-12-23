@@ -42,7 +42,7 @@ Assets::Assets(const std::filesystem::path& game_dir) : root(game_dir), exe(find
         rects[i] = exe.rects(kSheets[i].rects);
     }
     sky_rects = exe.rects(0x491598);
-    std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.begin());
+    std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.base.begin());
 }
 
 void Assets::load_sky(int number)
@@ -50,12 +50,46 @@ void Assets::load_sky(int number)
     char name[32];
     std::snprintf(name, sizeof name, "Bitmap/HdkSKY%02d.bmp", number);
     sky = load_bmp(find_nocase(root, name));
-    // Normal skies move index 0-15 to 0xe6-0xf5. The special one keeps index 0
-    // as the transparent colour and moves 1-15 to 0xe6-0xf4 (0x40e294).
-    const bool special = number == 4;
-    for (uint8_t& p : sky.pixels) p = special ? uint8_t(p ? 0xe5 + p : 0) : uint8_t(0xe6 + p);
-    for (size_t i = special ? 1 : 0; i < std::min<size_t>(16, sky.palette.size()); ++i)
-        palette[(special ? 0xe5 : 0xe6) + i] = sky.palette[i];
+    if (number == 4) return set_colors(sky, 0xe6);
+    for (uint8_t& p : sky.pixels) p = uint8_t(0xe6 + p);
+    std::copy_n(sky.palette.begin(), std::min<size_t>(16, sky.palette.size()), palette.base.begin() + 0xe6);
+}
+
+// Title, logos and the special sky keep index 0 as the transparent colour and
+// move 1-15 to `first` and up (0x40e294).
+void Assets::set_colors(Bitmap& sheet, size_t first)
+{
+    for (uint8_t& p : sheet.pixels) p = uint8_t(p ? first - 1 + p : 0);
+    for (size_t i = 1; i < std::min<size_t>(16, sheet.palette.size()); ++i) palette.base[first - 1 + i] = sheet.palette[i];
+}
+
+// Loading a sheet stores its size in rectangle 0 (0x412188).
+static Rect16 whole(const Bitmap& b) { return {0, 0, int16_t(b.width), int16_t(b.height)}; }
+
+void Assets::load_title()
+{
+    sheets[10] = load_bmp(find_nocase(root, "Bitmap/HdkTITLE.bmp"));
+    set_colors(sheets[10], 0xd7);
+    rects[10].at(0) = whole(sheets[10]);
+}
+
+void Assets::load_logo(const std::string& name)
+{
+    sky = load_bmp(find_nocase(root, "Bitmap/Hdk" + name + ".bmp"));
+    set_colors(sky, 0xe6);
+}
+
+Rect16 Assets::tile_rect(uint32_t id) const
+{
+    const size_t sheet = id >> 26 & 15, index = id & 0x7fff;
+    if (sheet >= sheets.size() || index >= rects[sheet].size()) return {};
+    return rects[sheet][index];
+}
+
+void Assets::draw_tile(Canvas& canvas, uint32_t id, int x, int y) const
+{
+    const Rect16 r = tile_rect(id);
+    if (r.w > 0) canvas.blit(sheets[id >> 26 & 15], r, x, y, id & 0x8000);
 }
 
 Conditions start_conditions(const Level& level)
@@ -69,17 +103,18 @@ Conditions start_conditions(const Level& level)
     return c;
 }
 
-Scene::Scene(Assets& assets, Level level) : assets_(assets), level_(std::move(level))
+Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), machine_(machine), level_(std::move(level))
 {
     for (const Object* o : {&level_.vista, &level_.stage, &level_.front, &level_.gimk, &level_.exits, &level_.items})
         prepare(*o);
     set_conditions(start_conditions(level_));
-    step_animation();
 }
 
 void Scene::set_conditions(const Conditions& c)
 {
     conditions_ = c;
+    machine_.wind = c.wind;
+    machine_.wind_dir = c.wind_dir;
     assets_.load_sky(sky_number());
 }
 
@@ -105,27 +140,7 @@ void Scene::step_sky()  // 0x4479b7, in 1/65536 pixels per drawn frame
     if (sky_x_ < 0) sky_x_ += 640;
 }
 
-void Scene::step_animation()  // 0x40da89
-{
-    step_sky();
-    ++frame_count_;
-    int* table = animation_.data();
-    for (int speed = 0; speed < 4; ++speed) {
-        if (frame_count_ & ((1u << speed) - 1)) continue;
-        int* row = table + speed * 4;
-        const int phase = int(frame_count_ >> speed & 3);
-        row[0] = phase == 3 ? 1 : phase;
-        for (int i = 1; i < 4; ++i) row[i] = row[i] >= i ? 0 : row[i] + 1;
-    }
-    table[0] = 0;
-    // The wind switch sets the speed of the other three channels: 0 stops them,
-    // 1 is normal, 2 is double speed. Channels 2 and 3 also need the matching
-    // wind direction (0x440c08).
-    for (int channel = 1; channel < 4; ++channel) {
-        const int speed = channel == 1 || conditions_.wind_dir == channel - 1 ? conditions_.wind : 0;
-        for (int i = 0; i < 16; ++i) table[channel * 16 + i] = speed == 0 ? 0 : table[speed == 2 && i >= 4 ? i - 4 : i];
-    }
-}
+void Scene::update() { step_sky(); }  // the part of 0x424c01 that exists so far
 
 const Frame& Scene::frame_at(uint32_t va)
 {
@@ -236,19 +251,12 @@ Scene::Look Scene::look(const Object& o)
     return l;
 }
 
-void Scene::draw_tile(const View& v, uint32_t id, int x, int y)  // 0x408c75
-{
-    const size_t sheet = id >> 26 & 15, index = id & 0x7fff;
-    if (sheet >= assets_.sheets.size() || index >= assets_.rects[sheet].size()) return;
-    v.canvas.blit(assets_.sheets[sheet], assets_.rects[sheet][index], x, y, id & 0x8000);
-}
-
 void Scene::draw_frame(const View& v, const Frame& frame, uint32_t base, int x, int y)  // 0x40953c
 {
     for (const Tile& t : frame) {
         if ((t.id & kStateMask) && (t.id & kStateMask) != (base & kStateMask)) continue;
         const uint32_t id = t.id + base;
-        draw_tile(v, id + uint32_t(animation_[id >> 16 & 63]), v.x + x + t.dx, v.y + y + t.dy);
+        assets_.draw_tile(v.canvas, id + uint32_t(machine_.tile_step(id)), v.x + x + t.dx, v.y + y + t.dy);
     }
 }
 
@@ -285,7 +293,7 @@ void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
     };
     Rect16 surface = rect(surface_id);
     const uint32_t step = exe.u32(colors + 4) * 16 + exe.u32(colors + 8) * 4 + exe.u32(colors + 12);
-    surface.x = int16_t(surface.x + animation_[step & 63] * 40);
+    surface.x = int16_t(surface.x + machine_.step(step) * 40);
     const Rect16 full = rect(full_id);
     const auto put = [&](int col, int y, Rect16 r) { v.canvas.blit(assets_.sheets[sheet], r, left + col * 40, y, true); };
 
@@ -328,6 +336,7 @@ void Scene::draw_tree(const View& v, const Object& o)
 
 void Scene::draw_sky(Canvas& canvas, int level_y)  // 0x424af8, 0x447929, 0x447a89
 {
+    step_sky();  // drawing moves the sky once more, on top of update()
     const auto& r = assets_.sky_rects;
     const int x = canvas.left;
     const int y = canvas.top + std::max(-level_y / 8, canvas.bottom - canvas.top - r.at(0).h);

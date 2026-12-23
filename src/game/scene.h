@@ -5,6 +5,7 @@
 
 #include "formats/level.h"
 #include "game/canvas.h"
+#include "game/machine.h"
 
 namespace hdk {
 
@@ -13,6 +14,12 @@ class Assets {
 public:
     explicit Assets(const std::filesystem::path& game_dir);
     void load_sky(int number);  // 0-4; 4 is the special sky of world J
+    void load_title();          // puts the title logo in place of the HUD sheet
+    void load_logo(const std::string& name);  // puts a start-up logo in place of the sky
+
+    // Draws a tile without looking at its animation bits (0x408c75).
+    void draw_tile(Canvas& canvas, uint32_t id, int x, int y) const;
+    Rect16 tile_rect(uint32_t id) const;
 
     std::filesystem::path root;
     Exe exe;
@@ -20,7 +27,10 @@ public:
     std::array<std::vector<Rect16>, 11> rects;
     Bitmap sky;
     std::vector<Rect16> sky_rects;
-    std::array<Color, 256> palette{};
+    Palette palette;
+
+private:
+    void set_colors(Bitmap& sheet, size_t first);
 };
 
 enum Layer : unsigned { kSky = 1, kVista = 2, kStage = 4, kGimk = 8, kExit = 16, kItem = 32, kFront = 64, kAllLayers = 127 };
@@ -35,12 +45,12 @@ Conditions start_conditions(const Level& level);
 
 class Scene {
 public:
-    Scene(Assets& assets, Level level);
+    Scene(Assets& assets, Machine& machine, Level level);
 
     // Draws the part of the level whose top left corner is at x, y into the
-    // canvas's drawing area.
+    // canvas's drawing area. Call it once per shown frame: it moves the sky.
     void draw(Canvas& canvas, int x, int y, unsigned layers = kAllLayers);
-    void step_animation();  // once per drawn frame, 0x40da89
+    void update();  // once per tick
     void set_conditions(const Conditions& c);
 
     int width() const { return int(level_.rock.width) * 4; }
@@ -48,6 +58,7 @@ public:
     int sky_number() const;
     void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
     const Level& level() const { return level_; }
+    const Machine& machine() const { return machine_; }
     // Names in the level that have no entry in HDKWIN.exe.
     const std::vector<std::string>& problems() const { return problems_; }
 
@@ -66,7 +77,6 @@ private:
     void draw_tree(const View& v, const Object& o);
     void draw_children(const View& v, const Object& o);
     void draw_frame(const View& v, const Frame& frame, uint32_t base, int x, int y);
-    void draw_tile(const View& v, uint32_t id, int x, int y);
     void draw_pole(const View& v, const Object& o);
     void draw_pond(const View& v, const Object& o);
     void draw_sky(Canvas& canvas, int level_y);
@@ -78,12 +88,11 @@ private:
     bool condition(uint32_t flags, const std::string& name) const;
 
     Assets& assets_;
+    Machine& machine_;
     Level level_;
     Conditions conditions_;
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;
-    std::array<int, 64> animation_{};
-    uint32_t frame_count_ = 0;
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
 };
 
