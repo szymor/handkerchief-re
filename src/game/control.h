@@ -1,0 +1,53 @@
+// How computer-controlled characters decide what to do (CCtrlArea, CCtrlEarth,
+// CCtrlChase). Each returns the same action bits a player's keys give.
+#pragma once
+#include "game/actor.h"
+#include "game/machine.h"
+
+namespace hdk {
+
+// Where a character was placed in the level (CCastMK).
+struct Post {
+    int x = 0, y = 0;
+    Rect sight;                       // relative to the character
+    int before = 0, after = 0;        // +0x8e, +0x90: how far it may go from x
+    uint32_t flags = 0;               // +0x80
+};
+
+Post post_of(const Object& mark);  // a CCastMK from the level
+
+class PostControl {
+public:
+    enum Kind { Area, Earth, Chase };  // stay near the post, patrol, hunt
+    enum Voice { Silent, Alert, Idle };
+
+    PostControl(Kind kind, const Post& post) : kind_(kind), post_(post) {}
+
+    // `target` may be null.
+    uint32_t decide(const Actor& self, uint8_t floor, uint32_t now, const Actor* target, uint32_t tick, Machine& machine);
+    Voice voice() const { return voice_; }
+    // Its bullet struck someone (0x420ab7): stand still for a second.
+    void on_target_hit() { if (kind_ == Area) hold = 25; }
+
+    int last_x = 0, last_y = 0;  // +0x10
+    int hold = 0;                // +0x20, Area only: ticks without approaching
+
+private:
+    struct Sight {
+        int from = 0, to = 0;    // the allowed stretch
+        const Actor* target = nullptr;
+        bool far = false;
+        int side = -1, level = -1;  // 0 left or above, 1 right or below
+    };
+    Sight look(const Actor& self, const Actor* target) const;  // 0x4200d0, 0x42028d
+    uint32_t area(const Actor&, uint32_t can, const Sight&, uint32_t tick);
+    uint32_t earth(const Actor&, uint32_t can, uint32_t tick, Machine&);
+    uint32_t chase(const Actor&, uint32_t can, const Sight&, uint32_t tick, Machine&);
+    void speak(Voice v, bool now) { if (now) voice_ = v; }
+
+    Kind kind_;
+    Post post_;
+    Voice voice_ = Silent;
+};
+
+}  // namespace hdk

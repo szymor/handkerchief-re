@@ -19,7 +19,7 @@ struct Object {
     uint32_t id = 0;              // CGame +0x14
     bool has_pos = false, has_rect = false;
     int32_t x = 0, y = 0;         // CGame +0x18
-    int32_t rect[4] = {};         // CGame +0x20, relative to the position
+    int32_t rect[4] = {};         // CGame +0x20: width, height, offset from the position
     uint32_t base = 0;            // CGame +0x40, added to every tile number
     Frame tiles;                  // CGame +0x44
     std::map<std::string, std::string> text;  // class-specific names

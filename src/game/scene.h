@@ -1,11 +1,12 @@
 // Draws a level in the state it has when it is first entered.
-// No player, enemies or HUD yet; those belong to later milestones.
+// Characters are drawn by the caller, between the items and the front layer.
 #pragma once
 #include <array>
 
 #include "formats/level.h"
 #include "game/canvas.h"
 #include "game/machine.h"
+#include "game/rock.h"
 
 namespace hdk {
 
@@ -14,6 +15,7 @@ class Assets {
 public:
     explicit Assets(const std::filesystem::path& game_dir);
     void load_sky(int number);  // 0-4; 4 is the special sky of world J
+    void load_hud();            // puts the HUD sheet back after load_title
     void load_title();          // puts the title logo in place of the HUD sheet
     void load_logo(const std::string& name);  // puts a start-up logo in place of the sky
 
@@ -50,6 +52,9 @@ public:
     // Draws the part of the level whose top left corner is at x, y into the
     // canvas's drawing area. Call it once per shown frame: it moves the sky.
     void draw(Canvas& canvas, int x, int y, unsigned layers = kAllLayers);
+    // Draws a character's or object's frame at level position x, y while the
+    // camera is at camera_x, camera_y.
+    void draw_sprite(Canvas& canvas, int camera_x, int camera_y, uint32_t frame, uint32_t base, int x, int y);
     void update();  // once per tick
     void set_conditions(const Conditions& c);
 
@@ -58,7 +63,10 @@ public:
     int sky_number() const;
     void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
     const Level& level() const { return level_; }
+    Rock& rock() { return rock_; }
     const Machine& machine() const { return machine_; }
+    const Conditions& conditions() const { return conditions_; }
+    bool condition(uint32_t flags, const std::string& name) const;  // 0x42970e
     // Names in the level that have no entry in HDKWIN.exe.
     const std::vector<std::string>& problems() const { return problems_; }
 
@@ -81,15 +89,17 @@ private:
     void draw_pond(const View& v, const Object& o);
     void draw_sky(Canvas& canvas, int level_y);
     Look look(const Object& o);
+    int pond_depth(const Object& o) const;
+    void fill_rock(const Object& o);
     const Frame& frame_at(uint32_t va);
     uint32_t definition(const Object& o, uint32_t table);
     int switch_value(const std::string& name) const;
     std::optional<int> height_value(const std::string& name) const;
-    bool condition(uint32_t flags, const std::string& name) const;
 
     Assets& assets_;
     Machine& machine_;
     Level level_;
+    Rock rock_;
     Conditions conditions_;
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;

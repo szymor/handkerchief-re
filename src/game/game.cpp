@@ -31,6 +31,8 @@ void Game::start_title()
     title_ = std::make_unique<Title>(assets_, machine_, sounds_, selected_);
 }
 
+void Game::start_play() { play_ = std::make_unique<Play>(assets_, machine_, sounds_, "a0"); }
+
 // A pause with a black screen (0x451209).
 void Game::wait(int seconds, void (Game::*next)())
 {
@@ -67,6 +69,12 @@ void Game::tick(uint32_t buttons)
         }
         return;
     }
+    if (play_) {
+        play_->step(canvas_, buttons);
+        if (play_->over()) start_play();
+        machine_.present();
+        return;
+    }
     const Title::Result result = title_->step(canvas_, input_, sounds_);
     if (result == Title::Running) {
         machine_.present();
@@ -78,9 +86,8 @@ void Game::tick(uint32_t buttons)
     if (result == Title::Exit) {
         finished_ = true;
     } else {
-        // The game itself starts here from milestone 4 on. Until then a new
-        // game ends at once, which leads back to the logos.
-        wait(result == Title::DemoEnded ? 2 : 1, &Game::start_logos);
+        // Only a new game exists so far; the other entries lead back to the logos.
+        wait(result == Title::DemoEnded ? 2 : 1, result == Title::NewGame ? &Game::start_play : &Game::start_logos);
     }
 }
 
@@ -98,6 +105,14 @@ uint64_t Game::state_checksum() const
     if (logo_) h.add(uint32_t(logo_number_)), h.add(logo_->state());
     if (title_)
         for (uint32_t v : title_->state()) h.add(v);
+    if (play_) {
+        const Actor& p = play_->player();
+        for (int v : {p.body.x, p.body.y, p.fall_speed, p.fraction_x, p.fraction_y, int(p.state), int(p.right), p.anim.index}) h.add(uint32_t(v));
+        h.add(p.result);
+        h.add(uint32_t(p.health));
+        h.add(uint32_t(play_->enemy_state()));
+        h.add(p.frame);
+    }
     return h.value;
 }
 

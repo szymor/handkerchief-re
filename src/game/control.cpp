@@ -1,0 +1,306 @@
+#include "game/control.h"
+
+#include <cstdlib>
+
+namespace hdk {
+
+namespace {
+
+constexpr int kReach = 0x50;  // message 0x11: preferred distance to the target
+constexpr uint32_t kShootNow = 0x200, kThrowNow = 0x400;
+
+uint32_t walk(bool right) { return right ? kRight : kLeft; }
+
+// What the character can do right now (0x41f612). Low byte: situation, 2-5 on
+// the ground (odd: touching a wall or without footing), 6-7 on a ladder, 8 in
+// the air, 9 no footing at all, 10 and up the same in water. The bits above say
+// which directions are open.
+uint32_t options(const Actor& a, uint8_t floor, uint32_t now)
+{
+    enum { kLeftOk = 0x100, kRightOk = 0x200, kUpOk = 0x400, kDownOk = 0x800 };
+    const uint32_t old = a.result, def = a.def().flags;
+    const bool ladder = (now & 0x20000) && (def & kCanClimb);
+    if (now & 8) return 0;
+    if (a.status & 2) return 1;
+    uint32_t can, mode;
+    if (!(floor & 0x4f)) {
+        if (!(old & 0x300)) {
+            if (!ladder) {
+                can = 0x31300;
+                mode = 9;
+            } else {
+                mode = old & 0xc0000 ? 7 : 6;
+                can = a.right ? 0x5100 : 0x5200;
+                if (!(floor & 0x41)) can |= kDownOk;
+                if (!(old & 0x100000)) can |= 0x2400;
+            }
+        } else {
+            mode = 8;
+            can = a.right ? 0x31100 : 0x31200;
+            if (ladder) {
+                can |= old & 0x400 ? 0x4000u : 0x4400u;
+                if (!(floor & 0x41)) can |= kDownOk;
+            }
+        }
+    } else {
+        mode = (old & 1 ? 2 : 3) + (floor & 4 ? 2 : 0);
+        can = !(floor & 0x41) && ((def & kCanDrop) || !(floor & 8)) ? 0x33c00 : 0x33400;
+        if (!(old & 0x20))
+            can |= kLeftOk | kRightOk;
+        else
+            can |= a.right ? kLeftOk : kRightOk;
+        if (ladder) can |= 0x4000;
+    }
+    if (now & 0x2000) {  // in water
+        const uint32_t dry = can;
+        mode += 8;
+        if (now & 0x4000) mode = old & 1 ? 0x10 : 0x11;
+        can = dry & 0xfffddfff;
+        if (!(def & kCanSwim)) {
+            if (!(dry & 0x4000)) can = dry & 0xfffdd3ff;
+        } else {
+            can |= 0x8400;
+            if (old & 0x10000) can &= ~uint32_t(kUpOk);
+        }
+    }
+    if (a.status & 4) can &= a.right ? ~uint32_t(kLeftOk) : ~uint32_t(kRightOk);
+    if (!(def & kCanJump)) can &= 0xffffdfff;
+    if (!(def & 0x200)) can &= 0xfffeffff;
+    if (!(def & 0x400)) can &= 0xfffdffff;
+    return can | mode;
+}
+
+// The wanted direction if it is open, else the other one, else 0.
+uint32_t sideways(int side, uint32_t can)  // 0x41f895
+{
+    if (side < 0) return 0;
+    const uint32_t left = can & 0x100 ? kLeft : 0u, right = can & 0x200 ? kRight : 0u;
+    return side ? (right ? right : left) : (left ? left : right);
+}
+
+uint32_t upright(int side, uint32_t can)  // 0x41f8d6
+{
+    if (side < 0) return 0;
+    const uint32_t up = can & 0x400 ? kUp : 0u, down = can & 0x800 ? kDown : 0u;
+    // As in the original, "above" tries down first and "below" up first.
+    return side ? (up ? up : down) : (down ? down : up);
+}
+
+bool heavy(const Actor& a) { return a.def().traits & 0xc0000; }
+
+}  // namespace
+
+Post post_of(const Object& m)
+{
+    const Rect sight{m.rect[2], m.rect[3], m.rect[2] + m.rect[0], m.rect[3] + m.rect[1]};
+    return {m.x, m.y, sight, m.num.at("c"), m.num.at("d"), uint32_t(m.num.at("flags"))};
+}
+
+PostControl::Sight PostControl::look(const Actor& self, const Actor* target) const
+{
+    Sight s;
+    s.from = post_.x - post_.before;
+    s.to = post_.x + post_.after;
+    const Rect view{self.body.x + post_.sight.left, self.body.y + post_.sight.top, self.body.x + post_.sight.right,
+                    self.body.y + post_.sight.bottom};
+    if (!target || !target->touches(view)) return s;
+    s.target = target;
+    Rect close = self.body.rect();
+    close.left -= self.body.w;
+    close.right += self.body.w;
+    const int dx = target->body.x - self.body.x, dy = target->body.y - self.body.y;
+    s.far = !target->touches(close) && std::abs(dx) >= kReach;
+    s.side = dx < -10 ? 0 : dx > 10 ? 1 : -1;
+    s.level = dy < -10 ? 0 : dy > 10 ? 1 : -1;
+    return s;
+}
+
+uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, const Actor* target, uint32_t tick, Machine& machine)
+{
+    voice_ = Silent;
+    const uint32_t can = options(self, floor, now);
+    uint32_t out = 0;
+    switch (kind_) {
+    case Area: out = area(self, can, look(self, target), tick); break;
+    case Earth: out = earth(self, can, tick, machine); break;
+    case Chase: out = chase(self, can, look(self, target), tick, machine); break;
+    }
+    last_x = self.body.x;
+    last_y = self.body.y;
+    return out;
+}
+
+uint32_t PostControl::area(const Actor& a, uint32_t can, const Sight& s, uint32_t tick)  // 0x420c40
+{
+    const uint32_t phase = tick * 2 + uint32_t(a.body.x >> 1);
+    const uint32_t block = a.body.x < s.from ? kLeft : a.body.x > s.to ? kRight : 0u;
+    const bool stuck = (a.result & 0x20) || (a.body.x == last_x && a.body.y == last_y);
+    const bool may_rise = !heavy(a) || !(phase & 0xe0);
+    const bool near_post = s.target && s.target->body.x >= s.from - kReach && s.target->body.x <= s.to + kReach;
+    const int face = a.right;
+    uint32_t out = 0, extra = 0;
+    const auto go_home = [&] {
+        if (hold && s.target) return;
+        const int home = post_.x & ~7, x = a.body.x & ~7;
+        out = home < x ? kLeft : home > x ? kRight : 0u;
+    };
+    bool swims = false;
+    switch (can & 0xff) {
+    case 6: case 7: case 14: case 15: out = walk(!a.right) | kJump; break;
+    case 8: case 9: out = walk(a.right); break;
+    case 10: case 12: case 16:
+        if (may_rise) extra = kUp;
+        [[fallthrough]];
+    case 2: case 4:
+        if (!near_post) {
+            go_home();
+        } else if (s.side >= 0) {
+            if (s.side != face) hold = 0;
+            if (!hold && s.far) out = sideways(s.side, can);
+        }
+        break;
+    case 11: case 13: case 17:
+        if (may_rise) extra = kUp;
+        swims = true;
+        [[fallthrough]];
+    case 3: case 5:
+        if (!near_post) {
+            go_home();
+            break;
+        }
+        if (s.side >= 0) {
+            if (s.side != face) hold = 0;
+            if (s.side != face || (!hold && s.far)) out = sideways(s.side, can);
+        }
+        if (swims && s.level >= 0) extra = upright(s.level, can);
+        if (stuck && !heavy(a)) out ^= kLeft | kRight;
+        break;
+    default: break;
+    }
+    out = (out | extra) & ~block;
+    if (s.target && s.side == face) {
+        if (!(phase & 0x30)) out |= kShootNow;
+        if (!(phase & 0x60)) out |= kThrowNow;
+    }
+    if (hold) --hold;
+    return out;
+}
+
+uint32_t PostControl::earth(const Actor& a, uint32_t can, uint32_t tick, Machine& machine)  // 0x41f917
+{
+    const uint32_t phase = tick * 2 + uint32_t(post_.x >> 1), mode = can & 0xff;
+    uint32_t want = 0, block = 0, out = 0, extra = 0;
+    if (a.body.x < post_.x - post_.before)
+        want = kRight, block = kLeft;
+    else if (a.body.x > post_.x + post_.after)
+        want = kLeft, block = kRight;
+    if (phase & 0x10) want = 0;
+    const bool may_rise = !heavy(a) || !(phase & 0xe0);
+    switch (mode) {
+    case 6: case 7: case 14: case 15: out = walk(!a.right) | kJump; break;
+    case 8: case 9: out = block ? want : walk(a.right); break;
+    case 10: case 12: case 16:
+        if (may_rise) extra = kUp;
+        [[fallthrough]];
+    case 2: case 4:
+        if (phase & 0x3f) break;
+        speak(Idle, !(machine.random() & 15));
+        if (block) {
+            out = want;
+        } else {
+            out = sideways(phase & 1, can);
+            if (!out) extra = upright(phase & 1, can);
+        }
+        break;
+    case 11: case 13: case 17:
+        if (may_rise) extra = kUp;
+        [[fallthrough]];
+    case 3: case 5:
+        if (!(phase & 0x300)) break;
+        if (!block)
+            out = walk(a.right);
+        else if (post_.flags & 0x10)
+            out = want;
+        if (mode == 3 && (phase & 0x20)) out |= kUp;
+        if ((a.result & 0x20) || (a.body.x == last_x && a.body.y == last_y)) out ^= kLeft | kRight;
+        break;
+    default: break;
+    }
+    out = (out | extra) & ~block;
+    if (phase & 0x600) {
+        if (phase & 0x10) out |= kShootNow;
+        if (phase & 0x80) out |= kThrowNow;
+    }
+    if (!(phase & 0xff)) out |= kJump;
+    return out;
+}
+
+uint32_t PostControl::chase(const Actor& a, uint32_t can, const Sight& s, uint32_t tick, Machine& machine)  // 0x420519
+{
+    const uint32_t phase = tick * 2 + uint32_t(post_.x >> 1), mode = can & 0xff;
+    uint32_t want = 0, block = 0, out = 0, extra = 0;
+    if (a.body.x < s.from)
+        want = kRight, block = kLeft;
+    else if (a.body.x > s.to)
+        want = kLeft, block = kRight;
+    const int face = a.right;
+    const bool hunt = (phase & 0x100) && s.target;
+    const bool may_rise = !heavy(a) || !(phase & 0xe0);
+    switch (mode) {
+    case 6: case 7: case 14: case 15: out = walk(!a.right) | kJump; break;
+    case 8: case 9: out = block ? want : walk(a.right); break;
+    case 10: case 12: case 16:
+        if (may_rise) extra = kUp;
+        [[fallthrough]];
+    case 2: case 4:
+        if (!(phase & 0x60)) break;
+        if (hunt) {
+            if (s.side < 0 || s.side == face) break;
+            speak(Alert, machine.random() & 3);
+            out = sideways(s.side, can);
+        } else if (block) {
+            out = want;
+        } else {
+            if (!extra) extra = upright(machine.level_random() & 1, can);
+            speak(Idle, !(machine.random() & 3));
+        }
+        break;
+    case 11: case 13: case 17:
+        if (may_rise) extra = kUp;
+        [[fallthrough]];
+    case 3: case 5:
+        if (!(phase & 0x60)) break;
+        if (hunt) {
+            if (s.side >= 0 && s.side != face) {
+                out = sideways(s.side, can);
+                speak(Alert, machine.random() & 3);
+            }
+            if (mode != 3 && s.level >= 0) extra = upright(s.level, can);
+        } else {
+            if (!block)
+                out = walk(a.right);
+            else if (post_.flags & 0x10)
+                out = want;
+            if (!extra) {
+                if (mode == 3) {
+                    if (phase & 0x20) extra = kUp;
+                } else if ((phase & 0x300) == 0x100) {
+                    extra = kUp;
+                } else if ((phase & 0x300) == 0x300) {
+                    extra = kDown;
+                }
+            }
+        }
+        if (!heavy(a) && ((a.result & 0x20) || (a.body.x == last_x && a.body.y == last_y))) out ^= kLeft | kRight;
+        break;
+    default: break;
+    }
+    out = (out | extra) & ~block;
+    if (s.target && s.side == face) {
+        if (!(phase & 0x10)) out |= kShootNow;
+        if (!(phase & 0x60)) out |= kThrowNow;
+    }
+    return out;
+}
+
+}  // namespace hdk

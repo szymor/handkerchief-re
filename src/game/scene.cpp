@@ -66,6 +66,14 @@ void Assets::set_colors(Bitmap& sheet, size_t first)
 // Loading a sheet stores its size in rectangle 0 (0x412188).
 static Rect16 whole(const Bitmap& b) { return {0, 0, int16_t(b.width), int16_t(b.height)}; }
 
+void Assets::load_hud()
+{
+    sheets[10] = load_bmp(find_nocase(root, "Bitmap/HdkCON00.bmp"));
+    rects[10] = exe.rects(0x4915c0);
+    std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.base.begin());
+    palette.clear_offsets();
+}
+
 void Assets::load_title()
 {
     sheets[10] = load_bmp(find_nocase(root, "Bitmap/HdkTITLE.bmp"));
@@ -103,11 +111,14 @@ Conditions start_conditions(const Level& level)
     return c;
 }
 
-Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), machine_(machine), level_(std::move(level))
+Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), machine_(machine), level_(std::move(level)), rock_(level_.rock)
 {
     for (const Object* o : {&level_.vista, &level_.stage, &level_.front, &level_.gimk, &level_.exits, &level_.items})
         prepare(*o);
     set_conditions(start_conditions(level_));
+    fill_rock(level_.stage);
+    fill_rock(level_.gimk);
+    fill_rock(level_.front);
 }
 
 void Scene::set_conditions(const Conditions& c)
@@ -271,17 +282,48 @@ void Scene::draw_pole(const View& v, const Object& o)  // 0x4421b8, 0x4428ca
     if (units & 1) draw_frame(v, frame_at(kPoleOneUnit), 0, o.x, y);
 }
 
+int Scene::pond_depth(const Object& o) const  // 0x42d4e0, in units of 4 pixels
+{
+    const auto level = height_value(o.text.at("switch"));
+    return level ? std::clamp((o.y + o.rect[3] - *level) >> 2, 0, int(o.grid.height) * 10 - 1) : 0;
+}
+
+// Puts moving ground and water into the collision grid.
+void Scene::fill_rock(const Object& o)
+{
+    const auto offset = [&](const char* name) { return o.num.count(name) ? o.num.at(name) : 0; };
+    if (o.cls == "CEarthRock" && condition(uint32_t(o.num.at("condition")), o.text.at("switch")))  // 0x42bf48
+        rock_.stamp(o.grid, o.x + offset("gridX"), o.y + offset("gridY"), 0xdf);
+    if (o.cls == "CEarthFluct")  // 0x42c531
+        rock_.stamp(o.grid, o.x + offset("gridX"), height_value(o.text.at("switch")).value_or(0) + offset("gridY"), 0xdf);
+    if (o.cls == "CPond" && !o.grid.cells.empty()) {  // 0x42d506
+        const uint32_t def = definition(o, kPondDefs);
+        const uint8_t bits = def ? uint8_t(assets_.exe.u32(def + 4)) : uint8_t(0);
+        const int w = int(o.grid.width), h = int(o.grid.height), depth = pond_depth(o);
+        const int partial = h - depth / 10 - 1, left = o.x + o.rect[0], top = o.y + o.rect[1];
+        for (int row = 0; row < h; ++row)
+            for (int col = 0; col < w; ++col) {
+                const uint8_t c = o.grid.cells[size_t(row * w + col)];
+                const Rect cell{left + col * 40, top + row * 40, left + col * 40 + 40, top + row * 40 + 40};
+                if (c & 0x30) continue;
+                if (row <= partial && (c & 4)) rock_.set(cell, bits);
+                if (!depth) continue;
+                if (row == partial && (c & 1)) rock_.set({cell.left, cell.bottom - depth % 10 * 4 - 4, cell.right, cell.bottom}, bits);
+                if (row > partial && (c & 5)) rock_.set(cell, bits);
+            }
+    }
+    for (const Object& c : o.children) fill_rock(c);
+}
+
 void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
 {
     const uint32_t def = definition(o, kPondDefs);
     const int w = int(o.grid.width), h = int(o.grid.height);
     if (!def || o.grid.cells.empty()) return;
     const Exe& exe = assets_.exe;
-    const int left = v.x + o.x + o.rect[0], top = v.y + o.y + o.rect[1], bottom = o.y + o.rect[3];
+    const int left = v.x + o.x + o.rect[0], top = v.y + o.y + o.rect[1];
 
-    int depth = 0;  // in units of 4 pixels
-    if (const auto level = height_value(o.text.at("switch"))) depth = std::max(0, (bottom - *level) >> 2);
-    depth = std::min(depth, h * 10 - 1);
+    const int depth = pond_depth(o);
 
     const uint32_t colors = def + (conditions_.wind ? 0x20 : 0x10);
     const uint32_t surface_id = exe.u32(colors), full_id = exe.u32(def + 8);
@@ -354,9 +396,14 @@ void Scene::draw_sky(Canvas& canvas, int level_y)  // 0x424af8, 0x447929, 0x447a
 }
 
 // Order from Stage__draw (0x42309e).
+void Scene::draw_sprite(Canvas& canvas, int camera_x, int camera_y, uint32_t frame, uint32_t base, int x, int y)
+{
+    draw_frame({canvas, canvas.left - camera_x, canvas.top - camera_y}, frame_at(frame), base, x, y);
+}
+
 void Scene::draw(Canvas& canvas, int x, int y, unsigned layers)
 {
-    canvas.fill(canvas.left, canvas.top, canvas.right - canvas.left, canvas.bottom - canvas.top, 0);
+    if (layers & kSky) canvas.fill(canvas.left, canvas.top, canvas.right - canvas.left, canvas.bottom - canvas.top, 0);
     const View v{canvas, canvas.left - x, canvas.top - y};
     if (layers & kSky) draw_sky(canvas, y);
     // The background moves at two thirds of the camera's speed.

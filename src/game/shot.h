@@ -1,0 +1,80 @@
+// Weapons and projectiles (CShot on top of CBall). Field comments give offsets
+// in the original's data or object.
+#pragma once
+#include "game/actor.h"
+
+namespace hdk {
+
+struct Weapon {  // for example 0x481498, the pistol
+    uint32_t flags = 0;        // +0, see 0x41db15
+    uint32_t damage_kind = 0;  // +0xc, bits 12-15: poison, acid, cold, heat
+    int cooldown = 0, fire_at = 0, keep = 0;  // +0x10: ticks per shot, tick it fires, shortest hold
+    int w = 0, h = 0;          // +0x14
+    uint32_t flash[2] = {};    // +0x18: muzzle effect, left and right
+    uint32_t wall_effect = 0;  // +0x2c
+    uint32_t hit_effect[2] = {}, armour_effect[2] = {};  // +0x34, +0x3c
+    int sound[2] = {};         // +0x52: fired by the player, by an enemy
+    int wall_sound = 0, hit_sound[2] = {};  // +0x5b, +0x5e: flesh, vehicle; 0xff: none
+    int life = 0;              // +0x60
+    int damage = 0, damage_step = 0, damage_step_wet = 0;  // +0x64
+    uint32_t look[2] = {};     // +0x70: animation, left and right
+    // Flight (the CBall definition at +4).
+    uint32_t ball_flags = 0;
+    int drag_x = 0, drag_y = 0, wet_drag_x = 0, wet_drag_y = 0;
+    int rising = 0, gravity = 0, max_fall = 0;
+    uint8_t stops[3] = {};     // cells that stop it: rising, falling, below the shooter's floor
+    // Start speed for each of the six slopes, both directions (0x426b95).
+    int speed[12][2] = {};
+};
+Weapon load_weapon(const Exe& exe, uint32_t va);
+
+// Weapons by address, read when first asked for.
+class Armoury {
+public:
+    explicit Armoury(const Exe& exe) : exe_(exe) {}
+    const Weapon* get(uint32_t va)
+    {
+        if (!va) return nullptr;
+        auto it = weapons_.find(va);
+        if (it == weapons_.end()) it = weapons_.emplace(va, load_weapon(exe_, va)).first;
+        return &it->second;
+    }
+
+private:
+    const Exe& exe_;
+    std::map<uint32_t, Weapon> weapons_;
+};
+
+struct Wind {
+    int strength = 0;  // 0-2
+    bool left = false;
+};
+
+struct Shot {
+    enum End { Flying, HitWall, Expired, LeftLevel };
+
+    Shot() = default;
+    Shot(const Motions& motions, const Weapon& weapon, const Launch& from);  // 0x427b2e
+    // One tick without the test for characters, which the caller makes between
+    // the two halves (0x428235, 0x42729f).
+    bool fly(const Rock& rock, const Wind& wind);  // false: left the level
+    End land(const Motions& motions, const Rock& rock);
+
+    const Weapon* weapon = nullptr;
+    Body body;
+    int fraction_x = 0, fraction_y = 0;  // +0x54
+    int vx = 0, vy = 0;                  // +0x5c
+    int life = 0;                        // +0x64
+    bool wet = false;                    // +0x68 bit 0
+    uint8_t extra_stops = 0;             // +0x6d
+    int floor_y = 0;                     // +0x70
+    int damage = 0;                      // +0x8c
+    int owner = -1;                      // +0x90: which enemy fired it
+    Animation anim;                      // +0x74
+    uint32_t frame = 0;
+
+private:
+    uint8_t stops_ = 0;
+};
+
+}  // namespace hdk

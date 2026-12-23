@@ -86,7 +86,6 @@ virtual gamepad), and headless. Not checked: real gamepads, real console hardwar
 Left for later milestones, on purpose:
 - The squad on the title screen needs the character code (milestone 4). An
   invisible stand-in moves the camera meanwhile (`Title::walk`).
-- New Game leads back to the logos until there is a level to play (milestone 4).
 - Continue and Network act as if cancelled until their screens exist.
 - The font is Liberation Sans, not MS Sans Serif, which cannot be shipped.
 
@@ -95,15 +94,24 @@ console the user must be allowed to read `/dev/input` (group `input`).
 
 ### 4. One playable level (`a0`)
 This is the main risk check: can we match the original's movement and enemies?
-- [ ] Player movement, jumping, climbing, swimming and terrain collision
-- [ ] Weapons, projectiles, damage and effects
-- [ ] One enemy type with its behaviour
+- [x] Player movement, jumping, climbing, swimming and terrain collision
+- [ ] Weapons, projectiles, damage and effects (pistols done; missing: grenades,
+  explosions, harm from ponds, weapon changes)
+- [x] One enemy type with its behaviour (pistol soldier; the gunner came with it)
 - [ ] Title screen squad in place of the stand-in
-- [ ] Camera, HUD, items, level exit
-- [ ] Compare positions tick by tick with the original under a debugger
+- [x] Camera
+- [ ] HUD, items, level exit
+- [ ] Opening scene of a new game
+- [x] Compare player and camera positions tick by tick with the original
+- [x] The same comparison for enemies and projectiles (those ported so far)
 
 **Done when** `a0` can be completed, and a recorded input sequence gives the same
 player positions as the original, or each difference is explained.
+
+So far New Game opens `a0` with the player, the pistol soldiers and the gunner.
+The boss, bombers and ghosts are missing. There is no way out of the level except
+closing the window, and when the player dies the level simply starts again, which
+is a stand-in. Following a leader, vehicles and doors are missing from `Actor::move`.
 
 ### 5. Full single-player game
 - [ ] Remaining enemies, vehicles and bosses

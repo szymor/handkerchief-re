@@ -15,6 +15,8 @@ public:
     // disturbs the random sequence.
     void present();
     int random();  // 0x40f512; -128 to 127
+    // The same table with a separate position, for choices that change the game (0x424881).
+    int level_random() { return random_[level_random_index++]; }
 
     // Value added to a tile number, chosen by its bits 16-21 (0x4095e1).
     int tile_step(uint32_t tile) const { return steps_[tile >> 16 & 63]; }
@@ -22,7 +24,7 @@ public:
 
     int wind = 0, wind_dir = 0;  // set the speed of the wind-driven tiles
     uint32_t frame = 0;
-    uint8_t random_index = 0;
+    uint8_t random_index = 0, level_random_index = 0;
 
 private:
     std::array<int, 64> steps_{};

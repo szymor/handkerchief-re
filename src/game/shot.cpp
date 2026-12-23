@@ -1,0 +1,112 @@
+#include "game/shot.h"
+
+#include <algorithm>
+
+namespace hdk {
+
+Weapon load_weapon(const Exe& exe, uint32_t va)
+{
+    const auto i32 = [&](uint32_t at) { return int(exe.u32(at)); };
+    const auto byte = [&](uint32_t at) { return int(exe.u32(at) & 0xff); };
+    Weapon w;
+    w.flags = exe.u32(va);
+    w.damage_kind = exe.u32(va + 0xc);
+    w.cooldown = byte(va + 0x10);
+    w.fire_at = byte(va + 0x11);
+    w.keep = byte(va + 0x12);
+    w.w = int16_t(exe.u32(va + 0x14));
+    w.h = int16_t(exe.u32(va + 0x16));
+    w.wall_effect = exe.u32(va + 0x2c);
+    w.wall_sound = byte(va + 0x5b);
+    w.damage = i32(va + 0x64);
+    w.damage_step = i32(va + 0x68);
+    w.damage_step_wet = i32(va + 0x6c);
+    for (uint32_t i = 0; i < 2; ++i) {
+        w.sound[i] = byte(va + 0x52 + i);
+        w.hit_sound[i] = byte(va + 0x5e + i);
+        w.flash[i] = exe.u32(va + 0x18 + i * 4);
+        w.hit_effect[i] = exe.u32(va + 0x34 + i * 4);
+        w.armour_effect[i] = exe.u32(va + 0x3c + i * 4);
+        w.look[i] = exe.u32(va + 0x70 + i * 4);
+    }
+    const uint32_t ball = exe.u32(va + 4), dirs = exe.u32(va + 8);
+    w.ball_flags = exe.u32(ball);
+    w.drag_x = i32(ball + 4);
+    w.drag_y = i32(ball + 8);
+    w.wet_drag_x = i32(ball + 0xc);
+    w.wet_drag_y = i32(ball + 0x10);
+    w.rising = i32(ball + 0x14);
+    w.gravity = i32(ball + 0x18);
+    w.max_fall = i32(ball + 0x1c);
+    for (uint32_t i = 0; i < 3; ++i) w.stops[i] = uint8_t(exe.u32(ball + 0x20 + i));
+    w.life = i32(va + 0x60) >= 0 ? i32(va + 0x60) : i32(ball + 0x24);
+    // Four stored directions: level, up 14, 27 and 45 degrees; the rest mirror
+    // them. The y value is taken along the direction of flight.
+    static const int kStored[12] = {0, 1, 1, 2, 2, 3, 0, 1, 1, 2, 2, 3};
+    static const int kSign[12] = {1, -1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1};
+    for (int slope = 0; slope < 12; ++slope) {
+        w.speed[slope][0] = i32(dirs + uint32_t(kStored[slope]) * 8);
+        w.speed[slope][1] = kSign[slope] * i32(dirs + uint32_t(kStored[slope]) * 8 + 4);
+    }
+    return w;
+}
+
+Shot::Shot(const Motions& motions, const Weapon& w, const Launch& from)
+    : weapon(&w), life(w.life), extra_stops(from.floor), floor_y(from.floor_y), damage(w.damage)
+{
+    const int side = from.right ? 1 : -1;
+    body = {from.x, from.y, w.w, w.h, w.w / -2, w.h / -2};
+    vx = w.speed[from.slope][0] * side + from.vx;
+    vy = w.speed[from.slope][1] * side + from.vy;
+    if (!floor_y) floor_y = from.y + w.h * 2;
+    anim.sequence = w.look[from.right];
+    const AnimStep s = motions.step(anim.sequence, 0);
+    anim.ticks = anim.left = s.ticks;
+    anim.flags = s.flags;  // the picture itself appears one tick later
+}
+
+bool Shot::fly(const Rock& rock, const Wind& wind)
+{
+    const Weapon& w = *weapon;
+    damage = std::clamp(damage + (wet ? w.damage_step_wet : w.damage_step), 0, w.damage);
+
+    const int x = fraction_x + vx, y = fraction_y + vy;
+    fraction_x = x & 0xffff;
+    fraction_y = y & 0xffff;
+    body.x += x >> 16;
+    body.y += y >> 16;
+
+    if (!wet && (w.ball_flags & 0x2000) && wind.strength && rock.open_sky(body.x, body.y)) {
+        int push = wind.strength == 2 ? 0x4ccc : 0x1999;
+        const int lift = w.ball_flags & 0x10000 ? (wind.strength == 2 ? -0x3333 : -0x1999) : 0;
+        if (w.ball_flags & 0x8000) push += push / 2;
+        if (wind.left ? vx > 0 : vx < 0) vy += lift;
+        vx += wind.left ? -push : push;
+    }
+    const auto slow = [](int v, int by) { return v < 0 ? std::min(v + by, 0) : std::max(v - by, 0); };
+    vx = slow(vx, wet ? w.wet_drag_x : w.drag_x);
+    vy = slow(vy, wet ? w.wet_drag_y : w.drag_y);
+    vy = vy < w.max_fall ? vy + w.gravity : w.max_fall;
+    stops_ = vy < w.rising ? w.stops[0] : uint8_t(extra_stops | w.stops[floor_y < body.y ? 2 : 1]);
+
+    const Rect r = body.rect();
+    return r.left < rock.width() * 4 && r.right > 0 && r.top < rock.height() * 4 && r.bottom > 0;
+}
+
+// Projectiles that bounce (0x4276bc with ball flags 8-11) are not ported yet.
+Shot::End Shot::land(const Motions& motions, const Rock& rock)
+{
+    const Rect r = body.rect();
+    uint8_t cells = 0;
+    for (int row = std::max(r.top, 0) >> 2; row <= (r.bottom - 1) >> 2; ++row)
+        for (int column = std::max(r.left, 0) >> 2; column <= (r.right - 1) >> 2; ++column)
+            cells = uint8_t(cells | rock.at(column, row));
+    wet = cells & kWater;
+    if (cells & stops_) return HitWall;
+    if (life && --life == 0) return Expired;
+    if (!(weapon->damage_kind & 0x20000) && anim.finished(motions)) return Expired;
+    frame = anim.advance(motions, frame);
+    return Flying;
+}
+
+}  // namespace hdk

@@ -28,6 +28,8 @@ private:
         double position = 0;  // in source frames
         int volume = 0;       // 1/100 dB, 0 is full, -10000 is silent
         int fade = 0;         // change of volume per 40 ms
+        int pan = 0;          // 1/100 dB, positive quietens the left side
+        double speed = 1;
     };
     void step_fades();
 

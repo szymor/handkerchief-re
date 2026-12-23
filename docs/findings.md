@@ -268,6 +268,7 @@ The other 23 are the `objects` records.
     build/hdkcheck GAME_DIR              parse all levels
     build/hdkcheck GAME_DIR SAVE_FILE    check a save
     build/hdkview GAME_DIR a0            level viewer; run without arguments for keys
+    build/hdktrace GAME_DIR a0 LOG       compare movement with a log of the original
 
 ## Seen in footage, not yet traced
 - Start-up order: XSIV Games, Opus, ASK, then the title screen
@@ -301,6 +302,94 @@ screen. Only the squad and the text differ. A 200 Hz recording of the original
 under Wine shows the camera moving 8 pixels and the sky 1 pixel in 80 of 81
 frames; the other frame moved twice as far, which is the frame-skip.
 
+### Characters and movement
+Movement is one function, `0x419c4f`, called from the character update `0x418e47`.
+The port is `Actor::move`; field offsets are in `src/game/actor.h`.
+
+- Input (`0x414c2a`): 14 held bits, and 14 "pressed just now" bits above them.
+  `CCtrlKey` (`0x41f2e5`) turns up into jump and makes down toggle crouching.
+- The player's definition is at `0x480510`: 8 pixels per tick, may step 8 pixels
+  up or down, box -12,-31 to 12,1. A jump first lifts the body 8 pixels, then
+  starts at -8.03 and gains 1.5 pixels per tick, until it reaches the jump speed.
+- Water halves the speed. "Under water" means the upper half of the body is wet.
+- A character stuck in the ground looks up to 32 pixels sideways for a free
+  place. If it would still have to rise more than its own height, it dies.
+- Cell bits: 1 solid, 2, 4 and 8 thin floors, 0x10 ladder, 0x20 water, 0x40 and
+  0x80 vehicles. Ponds (`0x42d506`) and moving ground (`0x40c38b`) write into the grid.
+- Animation: a set at `0x4ad240` and up gives a sequence for pose, variant, slope
+  and direction (`0x45b70a`, `0x45b95a`); one step is taken per tick (`0x4158b6`).
+- Camera (`0x411c60`): the player's box stays inside x 270-370, y 168-256 on the
+  screen. The picture is 640x320, 32 pixels from the top.
+- Effects shake or lead the camera through `0x411d9d` (not ported yet).
+- When the player dies, the game ends 250 ticks later.
+
+**Comparing with the original.** `tools/oracle` runs the original under Wine with
+scripted input, one tick per frame, and logs the player object after every tick.
+`hdktrace GAME_DIR a0 LOG` starts each tick from the original's state and compares
+18 values, among them position, speed, flags and animation; `--run` lets the port
+run on alone. The rig can also move the player to a chosen place (`HDK_PLACE`).
+
+| Recording | Ticks | Differences |
+|---|---|---|
+| Three random runs | 7642 | 0 |
+| Water, diving and ladders | 2697 | 0 |
+| Ladder at the left end of the level | 499 | 0 |
+
+The seven recordings also match when the port runs alone from the first tick.
+The camera matches in 3192 frames. Two kinds of difference are left:
+
+- The opening scene (ticks 0-590) steers the player by script, which is not ported.
+- In one test the rig put the player inside solid ground. Both versions kill the
+  player at the same place, but the recorded state and last floor height differ.
+  The original's "cannot die" switch, used for the test, may play a part.
+
+Not covered: moving ground, vehicles, being stunned, poisoned or slowed, and
+other characters. The player's picture was checked by eye only.
+
+### Weapons, damage and enemies
+**Weapon definitions** (`0x481498` player's pistol, `0x481590` soldier, `0x481780`
+gunner, `0x48241c` grenade): see `Weapon` in `src/game/shot.h`. +4 points to flight
+data (drag, gravity, what stops it), +8 to start speeds for each slope.
+- A shot leaves the muzzle given by definition +0x4c, using the position, facing
+  and slope from before this tick's movement, plus a quarter of the horizontal speed.
+- Damage shrinks each tick in flight (+0x68, faster in water). A shot also stops
+  at the kind of floor its shooter stood on, but only below that floor's height.
+- A crouching target is a quarter as tall.
+
+**Damage** (`0x41cc9b`): halved for the player (trait 0x10000). New characters are
+untouchable for two ticks. For one tick after losing health a white sprite shows.
+- An enemy hurts an opponent it touches by 1/32 of its own full health, every tick
+  (in `0x418e47`). The player does not do this.
+- On death a halo rises for 75 ticks (`CFlSKY`, sequence `0x493328`).
+
+**Behaviour** is a controller that returns the same action bits as the keys. It is
+named in the level next to the enemy; `c` and `d` are how far it may go left and
+right, and the rectangle (width, height, offset) is what it sees.
+
+| Controller | Function | Behaviour |
+|---|---|---|
+| `CCtrlArea` | `0x420c40` | Approaches a seen target, else returns to its post. Stands still for 25 ticks after its bullet hits (`0x420ab7`) |
+| `CCtrlEarth` | `0x41f917` | Walks up and down on a timer, shoots without looking |
+| `CCtrlChase` | `0x420519` | Like Earth, but turns to a seen target half of the time |
+
+Enemies move and shoot in the whole level, not only near the player. Only `Chase`
+uses the level's random numbers (`0x424881`); other random picks only affect sounds.
+
+**Check:** `hdktrace GAME_DIR a0 LOG FIRST_TICK --fight` starts each tick from the
+original's state. It compares soldiers, gunners, their orders, health and bullets.
+
+| Seven recordings | Compared | Differences |
+|---|---|---|
+| Soldier and gunner ticks | 21,773 | 0 |
+| Bullet ticks | 8,694 | 0 |
+| Player's health, two recordings | 692 ticks | 0 |
+
+- One more recording differs in the player's health from tick 783 on: a grenade,
+  then a pond's harm, neither of which is ported. The other four were made with an
+  immune player, so their health was not compared.
+- Checked by eye only: muzzle and hit flashes, the halo, and how sounds are placed.
+- Not checked against the original: a whole fight running freely in the port.
+
 ### Sound
 - 105 sounds are listed at `0x4a5ba8` as {number, copies, name, flags}. `copies`
   is how many can play at once; when all are busy a new one is dropped (`0x45cc88`).
@@ -308,10 +397,10 @@ frames; the other frame moved twice as far, which is the frame-skip.
 - Volume and pan are in 1/100 dB. A 40 ms timer runs the fades (`0x45c70b`).
 - Sounds with flag 2 (music, jingles) start two timer steps later in the original.
   The port starts them at once.
-- Volume and pan by distance from the player are at `0x426a11` (not ported yet).
+- Volume and pan by distance from the player are at `0x426a11`.
 
 ## Not yet traced
-- Physics constants and most class fields
+- Most class fields
 - Purpose of a few numeric fields in `CCastMK` and `CTrap`
 - Live actor records in save files
 - Which run-time objects sit in each layer between `ITEM` and `FRONT`

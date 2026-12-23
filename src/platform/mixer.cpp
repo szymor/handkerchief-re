@@ -41,7 +41,7 @@ void Mixer::apply(const std::vector<SoundEvent>& events)
             // When all copies of a sound are busy, the new one is dropped (0x45cc88).
             const auto busy = std::count_if(voices_.begin(), voices_.end(), [&](const Voice& v) { return v.id == e.id; });
             if (busy >= std::max(1, list_[size_t(e.id)].copies)) break;
-            voices_.push_back({e.handle, e.id, waves_[size_t(e.id)], e.loop});
+            voices_.push_back({e.handle, e.id, waves_[size_t(e.id)], e.loop, 0, e.volume, 0, e.pan, e.pitch / 4096.0});
             break;
         }
         case SoundEvent::Stop: std::erase_if(voices_, is_it); break;
@@ -72,8 +72,9 @@ void Mixer::mix(int16_t* out, size_t frames)
         for (Voice& v : voices_) {
             const Wave& w = *v.wave;
             const size_t length = w.frames(), channels = size_t(w.channels);
-            const double step = double(w.rate) / kRate;
-            const float gain = std::pow(10.0f, float(v.volume) / 2000.0f);
+            const double step = double(w.rate) / kRate * v.speed;
+            const auto gain = [](int volume) { return std::pow(10.0f, float(volume) / 2000.0f); };
+            const float gains[2] = {gain(v.volume - std::max(v.pan, 0)), gain(v.volume + std::min(v.pan, 0))};
             for (size_t i = 0; i < n; ++i) {
                 if (v.position >= double(length)) {
                     if (!v.loop) break;
@@ -85,7 +86,7 @@ void Mixer::mix(int16_t* out, size_t frames)
                 for (size_t side = 0; side < 2; ++side) {
                     const size_t c = channels == 2 ? side : 0;
                     const float s0 = w.samples[a * channels + c], s1 = w.samples[b * channels + c];
-                    sum_[i * 2 + side] += (s0 + (s1 - s0) * t) * gain;
+                    sum_[i * 2 + side] += (s0 + (s1 - s0) * t) * gains[side];
                 }
                 v.position += step;
             }

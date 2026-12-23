@@ -1,5 +1,6 @@
 // The whole game behind one call: buttons in; picture, palette and sounds out.
 #pragma once
+#include "game/play.h"
 #include "game/title.h"
 
 namespace hdk {
@@ -27,6 +28,7 @@ private:
     void wait(int seconds, void (Game::*next)());
     void start_logos() { start_logo(0); }
     void start_title();
+    void start_play();
 
     Assets assets_;
     Machine machine_;
@@ -35,6 +37,7 @@ private:
     MenuInput input_;
     std::unique_ptr<Logo> logo_;
     std::unique_ptr<Title> title_;
+    std::unique_ptr<Play> play_;
     int logo_number_ = 0;
     int selected_ = 0;  // last choice in the title menu
     int wait_ticks_ = 0;
