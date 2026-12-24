@@ -112,13 +112,13 @@ and the bombers. The dead leave coins, doors and exits work, and levels keep the
 state when left. `Master0` calls the ghosts, and up to five followers join the player.
 After the player's death the game goes back to the logos. The boss appears only in the
 opening scene. The title's squad runs and fights; the vehicles it meets in the original
-come with milestone 5. Other levels can be entered but many of their machines do not
-exist yet. Vehicles only do what the opening scene needs.
+came with milestone 5. Other levels can be entered but many of their machines do not
+exist yet.
 
 ### 5. Full single-player game
 - [x] All eleven soldiers, enemy squads and every way enemies behave
 - [x] Vending machines (the ones that work a switch wait for the traps)
-- [ ] Vehicles: robots, jumpers, tanks, cars, aircraft, submarines, gun posts
+- [x] Vehicles: robots, jumpers, tanks, cars, aircraft, submarines, gun posts
 - [ ] Switches, traps, moving ground and water, airships
 - [ ] Remaining special enemies (`CZSuprier`, `CZChicken`, `CChibi`, `CKeyMan0`, `CStepLR`,
   `CCntner1`) and the bosses

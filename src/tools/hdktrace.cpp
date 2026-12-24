@@ -330,8 +330,8 @@ struct Fight {
             for (size_t i = 0; o.list == 1 && i < soldiers.size(); ++i) strike(soldiers[i]);
             if (gone) continue;
             const Shot::End end = s.land(motions, scene.rock());
-            if (end == Shot::Flying || end == Shot::Bounced) flying[o.list].push_back(s);
-            if (end == Shot::Bounced) ++bounces;
+            if (end == Shot::Flying) flying[o.list].push_back(s);
+            if (s.bounced_now) ++bounces;
             if (end == Shot::HitWall && s.explodes()) burning[o.list].emplace_back(motions, s, s.body.x, s.body.y);
         }
         for (int list = 0; list < 2; ++list)
@@ -366,8 +366,8 @@ struct Fight {
             a.move(scene.rock(), [&](uint8_t floor, uint32_t result) {
                 return wish = control.decide(a, floor, result, player.health ? Squad{&player} : Squad{}, now, machine);
             });
-            if (a.launched) ++fired, flying[0].emplace_back(motions, *a.weapon, *a.launched);
-            if (a.thrown) ++thrown, flying[0].emplace_back(motions, *a.bombs, *a.thrown);
+            for (const Launch& l : a.launched) ++fired, flying[0].emplace_back(motions, *a.weapon, l);
+            for (const Launch& l : a.thrown) ++thrown, flying[0].emplace_back(motions, *a.bombs, l);
             if (a.press(player)) ++touches;
             ++enemies;
             const Thing* same = nullptr;
@@ -410,7 +410,7 @@ struct Fight {
             std::snprintf(text, sizeof text, "player health %x/%x, was %x", unsigned(player.health), log[t].u32(0x8c), log[t - 1].u32(0x8c));
             ++player_wrong, complain(t, text);
         }
-        if (player.launched) ++fired, flying[1].emplace_back(motions, *player.weapon, *player.launched);
+        for (const Launch& l : player.launched) ++fired, flying[1].emplace_back(motions, *player.weapon, l);
 
         for (int list = 0; list < 2; ++list) {
             size_t real = 0;

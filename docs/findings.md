@@ -342,7 +342,8 @@ The port is `Actor::move`; field offsets are in `src/game/actor.h`.
 scripted input, one tick per frame, and logs the player object after every tick.
 `hdktrace GAME_DIR a0 LOG` starts each tick from the original's state and compares
 18 values, among them position, speed, flags and animation; `--run` lets the port
-run on alone. The rig can also move the player to a chosen place (`HDK_PLACE`).
+run on alone. The rig can also move the player to a chosen place (`HDK_PLACE`) and start
+in another level (`HDK_LEVEL`).
 
 Items, doors and exits were compared the same way: two doors, the exit from `a0` to
 `a0_a`, the `PowerUp0` and the `Master0` item (960 ticks of position, animation, money,
@@ -397,6 +398,11 @@ centred between grenade and target.
   bomber that crouches or has no grenades left.
 - A weapon's +0x20 is an effect left behind at every step, such as the red trail of
   a bomb that turns enemies (`0x428235`).
+- **Ends of a shot:** at a wall smoke, an effect and a sound (`0x428af4`); when its time
+  is up the wall effect, for some (`0x428c5f`); when its pictures are over smoke, for some
+  only one time in four (`0x428e51`). Under open sky in rain the smoke is another one
+  (+0x48, `0x428cf6`). A bounce also leaves an effect (+0x28, `0x42845d`). Pieces of
+  destroyed houses follow the same rules and fly up to both sides alike.
 
 **The dead stay** (`0x4254d2`): the last 31 enemies and 15 of the player's side keep
 falling and are drawn behind everyone. Ghosts leave only a rising soul (`0x4932e0`).
@@ -592,11 +598,37 @@ hit `0x4449c1`. Ported: kind 1, the house in `a0` (`0x44d3a4`, `0x44d4ce`).
 **Vehicles:** the rider is kept at +0x114 and not drawn. Getting out (`0x43343a`) puts it
 at the vehicle's place and the vehicle into its own list; getting in (action 0x2000000,
 `0x432c96`) needs the two to overlap. It hops by a table of 16 steps (`0x433190`).
-Sheet 9 is sheet 8 mirrored when loaded (flag 0x10 at `0x4518b8`).
+Sheet 9 is sheet 8 mirrored when loaded (flag 0x10 at `0x4518b8`). More under Vehicles.
 
 **Check:** seven recordings of a new game, one with random keys pressed, were compared
 from the first tick for 607 to 899 ticks: player, enemies, vehicle, boss, camera,
-random position, balloons and the number of shots all agree.
+random position, balloons and the number of shots all agree. The second random source
+(`0x40f512`, sounds and the guards' turning) agrees up to tick 416, while the house is
+collapsing. After that the port draws a different number of values. The cause is not
+found; it can only change sounds and when a guard shouts.
+
+### Vehicles
+- One class, eight definitions (robot, jumper, tank, car, plane, submarine, two gun posts)
+  and the boss's. Update `0x432db6`, hit `0x43343a`, end `0x43360f`, HUD `0x433bd6`.
+- **Boarding** (`0x432c96`) happens inside the movement step (`0x419c4f`), before doors.
+  It ends the move with result 0x1400049; poison, cold and the shooting counters are
+  cleared. Boarding a manned vehicle adds to its crew. The next press gets the player
+  out one tick later, 4 pixels higher.
+- **Crew:** a soldier marker with a vehicle puts the leader inside; its followers walk
+  behind. Those inside are silent (message 0xb) and never learn that they hit something.
+- **Fire** (`0x41db15`): one shot whose look depends on the crew, or a fan of up to eight
+  (weapon flag 0x20000000). Up to twelve bombs at once (`0x41e329`).
+- Shots pass empty vehicles. A destroyed one drops nothing and stays as a wreck; the
+  level keeps nine of them (list +0x68).
+- Definitions with trait 0x8000000 move by whole pixels on the ground (`0x41d072`).
+- A marker's follower count 0 means "as usual in this world" (table `0x489928`).
+
+**Check:** six recordings of the title's squad (299 to 899 ticks) and one of a player's car
+ride (299 ticks) agree, except for the width of a speech balloon (our font is wider). Two more agree until something not ported
+yet appears: a robot until floor traps stop it (tick 96), a jumper until an unknown enemy
+(`0x47fe28`) hits it (about tick 106). Not recorded: plane, submarine and gun posts used
+by the player, vehicles in rain, and a crew inside the player's vehicle. The original
+itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is
@@ -606,9 +638,12 @@ random position, balloons and the number of shots all agree.
 - An exit (`0x42a917`) names a level relative to the current one (`0x426457`): `?`
   keeps a letter, `+` and `-` take the next or previous one, `_` skips to the next
   underscore, nothing means the same level. `kind` bit 0 keeps the sideways and bit 1
-  the vertical distance to the exit. Everyone is put
-  into the standing pose at the same step of the animation (`0x415b50`), so a walk starts
-  anew.
+  the vertical distance to the exit.
+- In a new level everyone is put into the standing pose at the same step of the animation
+  (`0x41d14e`), so a walk starts anew. A door within the level only moves the player and
+  sets 0xc0 at +0x108. The place is marked in the player's trail (`0x417e75`), and each
+  follower appears there when it reaches that mark (`0x41a0b0`). Checked with four
+  followers going through a door: 808 ticks, no difference.
 - Levels left behind keep their enemies and taken items. Weather goes on.
 - The first visit to each part of a world's day (`0x45525d`; the digit in the level's
   name) is announced: 75 ticks of black, 50 of them with the text, a jingle (0x5f or

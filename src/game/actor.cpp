@@ -46,8 +46,11 @@ constexpr uint32_t kWantShoot = 1, kWantBomb = 2, kWantBombHeld = 4, kWantJump =
 constexpr uint32_t kLeads = 1, kSpent = 2, kTurnInProgress = 4, kThrowHeld = 0x20, kThrowReady = 0x40, kLookSwapped = 0x400, kWasInWater = 0x800, kPassBodies = 0x2000, kUntouchable = 0xc000;
 // Bits of ActorDef::traits.
 constexpr uint32_t kUsesDoors = 0x20000000;
+constexpr uint32_t kManned = 0x80000;  // ActorDef::flags: a vehicle, fired by those inside
 constexpr uint32_t kSlowTurn = 0x400000, kFollowsSlope = 0x800000, kCrouches = 0x40000000, kCrouchThrows = 0xc0000;
 
+constexpr uint32_t kPushes = 0x8000000;
+constexpr uint32_t kMoved = 0x80;  // Actor::hit
 constexpr int kFullSearch = 0x20;  // how far to look sideways when stuck, in pixels
 
 int sign_of(uint32_t bits, uint32_t minus, uint32_t plus)
@@ -114,6 +117,7 @@ ActorDef Motions::actor(uint32_t va) const
     d.health = i32(0xb4);
     d.protection = exe_.u32(va + 0x3c);
     d.armour = exe_.u32(va + 0x40);
+    d.wreck_flash = exe_.u32(va + 0x44);
     d.weapon = exe_.u32(va + 0xd4);
     d.side_arm = exe_.u32(va + 0xd8);
     d.drops = exe_.u32(va + 0xdc);
@@ -155,9 +159,20 @@ void Animation::select(const Motions& m, bool right, bool keep_place)
 
 void Animation::turn(const Motions& m, bool right, bool start, int new_slope)
 {
-    const bool same = new_slope == slope;
+    // Another slope alone does not restart the picture that is showing.
+    const bool same = !start && new_slope != slope && sequence && m.sequence(set, pose, variant, slope, right) == sequence;
     slope = new_slope;
-    select(m, right, same || !start);
+    if (same) {
+        sequence = m.sequence(set, pose, variant, slope, right);
+        flags = m.step(sequence, index).flags;
+        return;
+    }
+    if (!start) return select(m, right, true);
+    // The pictures of the turn come after the end of the usual ones.
+    const uint32_t next = m.sequence(set, pose, variant, slope, right);
+    if (next == sequence) return;
+    sequence = next;
+    if (next) after_end(m);
 }
 
 bool Animation::finished(const Motions& m) const { return !sequence || !m.step(sequence, index).frame; }
@@ -235,7 +250,7 @@ void Actor::reset_trail()
     for (Footstep& s : trail) s = {body.x, body.y, bool(result & kJumped), anim.pose, right};
 }
 
-void Actor::set_definition(uint32_t va) { def_ = motions_.actor(va); }
+void Actor::set_definition(uint32_t va) { def_ = motions_.get().actor(va); }
 
 void Actor::place(int x, int y)
 {
@@ -250,6 +265,8 @@ void Actor::place(int x, int y)
     shoot_ticks = throw_ticks = stunned = 0;
     anim.pose = anim.variant = anim.slope = 0;
     anim.set = def_.moves[0];
+    // It is turned to the left first (0x4181dd), so to the left the count goes on.
+    anim.sequence = motions_.get().sequence(anim.set, 0, 0, 0, false);
     anim.select(motions_, right, true);
     frame = anim.hold(motions_, frame);
 }
@@ -268,7 +285,7 @@ void Actor::turn_coat()
     hit = effects = 0;
 }
 
-void Actor::leave_trail(bool still)
+void Actor::leave_trail(bool still, const Actor* leader)
 {
     if (trail.empty()) return;
     const int size = int(trail.size());
@@ -286,7 +303,11 @@ void Actor::leave_trail(bool still)
             ++trail_lag;
         else
             advance(trail_read);
-        trail[size_t(trail_write)] = {body.x, body.y, bool(result & kJumped), anim.pose, right};
+        Footstep& s = trail[size_t(trail_write)] = {body.x, body.y, bool(result & kJumped), anim.pose, right};
+        if (hit & kMoved) {  // 0x417e75
+            if (leader) s.x = leader->footstep().x, s.y = leader->footstep().y;
+            s.door = true;
+        }
         advance(trail_write);
     } else if (trail_back < trail_hold) {
         advance(trail_read);
@@ -342,8 +363,8 @@ void Actor::begin_tick(const Actor* leader)
     status = (status & ~kUntouchable) | (status >> 1 & 0x4000);
     intent = 0;
     effects = leader ? leader->effects : 0;
-    launched.reset();
-    thrown.reset();
+    launched.clear();
+    thrown.clear();
 }
 
 void Actor::lose(int amount, uint32_t side)  // 0x41cfaa
@@ -469,6 +490,15 @@ const Weapon* Actor::grenades() const  // 0x42edf8
     return bombs;
 }
 
+// Message 9 and 10. Enemies never run out. Gives how many there were.
+static int spend(int* rounds, int many)
+{
+    if (!rounds) return many;
+    many = std::min(many, *rounds);
+    *rounds -= many;
+    return many;
+}
+
 bool Actor::throw_bomb(int dx)
 {
     const Weapon* w = grenades();
@@ -476,10 +506,11 @@ bool Actor::throw_bomb(int dx)
     if (!w || (charged && !spend_charge(false))) return throw_ticks = 0, false;
     throw_ticks = uint8_t(throw_ticks ? throw_ticks - 1 : w->cooldown);
     if (throw_ticks != w->fire_at) return true;
+    const int many = def_.flags & kManned ? std::min(crew, 12) : 1;
     if (charged)
         spend_charge(true);
-    else if (bomb_rounds)
-        --*bomb_rounds;
+    else
+        spend(bomb_rounds, std::max(many / 2, 1));
     thrown_with = w;
     Launch l;
     l.x = body.x + (right ? -def_.throw_x : def_.throw_x);
@@ -488,7 +519,11 @@ bool Actor::throw_bomb(int dx)
     l.vx = dx >> 1;
     l.floor = uint8_t((floor_before & 0x41) | (floor_before & 0xe ? 10 : 0));
     l.floor_y = floor_y;
-    thrown = l;
+    for (int i = 0; i < many; ++i) {
+        thrown.push_back(l);
+        l.vx += right ? 0x8000 : -0x8000;
+        l.vy -= 0x10000;
+    }
     return true;
 }
 
@@ -498,7 +533,6 @@ bool Actor::shoot(int dx)
     if (!w) return shoot_ticks = 0, false;
     if (shoot_ticks == 0 || --shoot_ticks == 0) shoot_ticks = uint8_t(w->cooldown);
     if (shoot_ticks != w->fire_at) return true;
-    if (rounds && *rounds) --*rounds;
     int at = anim.slope;
     if (right)
         at = at + 6 < 12 ? at + 6 : at == 6 ? 6 : at - 6;
@@ -507,20 +541,49 @@ bool Actor::shoot(int dx)
     Launch l;
     l.x = body.x + (right ? -def_.muzzle[at][0] : def_.muzzle[at][0]);
     l.y = body.y + def_.muzzle[at][1];
-    if ((result & kCrouching) && (at == 0 || at == 6)) l.y = body.y - ((body.y - l.y) >> 2);
+    if ((result & kCrouching) && (at == 0 || at == 6)) {
+        if (def_.traits & kCrouchThrows) {
+            l.x = body.x + (right ? -def_.muzzle[1][0] : def_.muzzle[1][0]);
+            l.y = body.y + def_.muzzle[1][1];
+        } else {
+            l.y = body.y - ((body.y - l.y) >> 2);
+        }
+    }
     l.right = right;
     l.slope = anim.slope;
     l.vx = dx >> 2;
     l.floor = uint8_t((floor_before & 0x41) | (floor_before & 0xe ? 10 : 0));
     l.floor_y = floor_y;
     l.wet = result & kInWater;
-    launched = l;
+    if (!(def_.flags & kManned)) {
+        spend(rounds, 1);
+        launched.push_back(l);
+    } else if (!(w->flags & 0x20000000)) {
+        l.crew = spend(rounds, crew);
+        launched.push_back(l);
+    } else {  // everyone inside fires, in a fan
+        constexpr int kFan[9][2] = {{0x100, 0}, {0xfe, 0x1f}, {0xfe, -0x1f}, {0xf8, 0x3d}, {0xf8, -0x3d}, {0xf0, 0x57}, {0xf0, -0x57}, {0xe5, 0x72}, {0xe5, -0x72}};
+        const int many = std::min(crew, 8);
+        spend(rounds, std::max(many / 2, 1));
+        l.aimed = true;
+        for (int i = 0; i < many; ++i) {
+            const int x = w->speed[at][0], y = w->speed[at][1], c = kFan[i][0], s = kFan[i][1];
+            int out = (x * c - y * s) >> 8, up = -((y * c + x * s) >> 8);
+            if (def_.flags & 0x80000000) {
+                const int turned = (up * 0x72 + out * 0xe5) >> 8;
+                up = -((up * 0xe5 - out * 0x72) >> 8);
+                out = turned;
+            }
+            l.vx = right ? out : -out;
+            l.vy = up;
+            launched.push_back(l);
+        }
+    }
     return true;
 }
 
-// 0x419c4f. Not included yet: vehicles,
-// pushing them, splashes and bubbles.
-bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const Actor* leader)
+// 0x419c4f
+bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const Actor* leader, const Board& board)
 {
     std::reference_wrapper<const Rock> rock = start;  // another level's after an exit
     const uint32_t flags = def_.flags, before = result;
@@ -626,6 +689,10 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
             intent |= kWantBombHeld;
         }
         if (in & 0x2000000) intent |= 8;
+        if (board && (intent & 8) && !(def_.traits & 0x2040000) && board()) {
+            result = kOnFloor | kNoControl | kTurning | kNoShooting | kNoThrowing;
+            return false;
+        }
         if (in & 0x4000000) intent |= 0x10;
         if (use && (def_.traits & kUsesDoors))
             if (const Rock* now = use()) rock = *now;
@@ -649,7 +716,13 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
         const Footstep to = leader->footstep();
         const uint32_t copy = leader->history[leader->history_at];
         int rise = 0;
-        if (!(r & kNoControl)) {
+        if (to.door || (hit & kMoved)) {
+            body.x = to.x;
+            body.y = to.y;
+            face = to.right;
+            dx = 0;
+            hit |= kThroughDoor;
+        } else if (!(r & kNoControl)) {
             constexpr int kLostX = 0x1e0, kLostY = 0xf0;  // too far behind
             face = to.right;
             dx = to.x - body.x;
@@ -809,6 +882,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
 
     effects |= hit & 15;
     if ((before & kDropping) && (flags & kNoAirControl) && (!water || !(flags & (kSinks | kFloats)))) dx = 0;
+    dip = {water, bool(status & kWasInWater), !floor && (status & kLeads), body.x, body.y, here};
     if (!water) {
         if (!(before & kInWater)) status &= ~kWasInWater;
     } else {
@@ -865,6 +939,10 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
             next = Move::Walk;
         }
     }
+
+    // Heavy ones push solid things in their way (0x41d072), by whole pixels. The
+    // things themselves, containers, are not included yet.
+    if ((water || floor) && (def_.traits & kPushes)) dx &= ~0xffff;
 
     const int total_x = fraction_x + dx, total_y = fraction_y + dy;
     b.x += total_x >> 16;
@@ -923,7 +1001,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
             ground = grade(6, 11, gap_right);
         else if (gap_right < gap_left)
             ground = grade(0, 5, gap_left);
-        slope = motions_.slope_after(anim.slope, ground);
+        slope = motions_.get().slope_after(anim.slope, ground);
     };
 
     for (bool again = true; again;) {

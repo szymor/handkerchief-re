@@ -53,7 +53,6 @@ private:
         std::optional<Actor> rider = {};  // +0x114: of a vehicle
         bool scripted = false;  // CCtrlDefn: does nothing by itself
         int role = 0;           // in a scene: bits 24-27 of the mark's flags
-        uint32_t engine[2] = {};  // sounds of a vehicle: standing, moving
         std::list<Soldier> followers = {};  // of an enemy, in the order they walk
     };
     using Soldiers = std::list<Soldier>;
@@ -66,6 +65,7 @@ private:
         int fraction_x = 0, fraction_y = 0, vx = 0, vy = -0x10000;
         int follows = -1;     // id of a character (CFlashPos)
         bool behind = false;  // the characters
+        bool bubble = false;  // rises to the surface (CFlBubble)
         std::string text = {};  // a speech balloon (CSpBalSMOKE 0x447c2b)
         uint32_t tiles = 0;   // its picture
         int columns = 0, rows = 0;
@@ -79,6 +79,7 @@ private:
         std::list<Actor> bodies[2];    // the enemies', the player's; newest first
         std::set<const Object*> spawned;  // marks that have placed their enemy
         std::list<Actor> vehicles;        // empty ones, newest first
+        std::list<Actor> wrecks;          // newest first
         std::optional<Farce> farce;
         void bury(Actor&& who, int side);  // 0x4254d2
     };
@@ -133,10 +134,25 @@ private:
     void equip(Actor& a);
     void spawn_vehicle(const Object& mark);
     void step_out(Soldiers::iterator vehicle);
-    Soldiers::iterator board(Soldiers::iterator who);
+    void board(Soldiers::iterator who);
     void update_vehicles();
-    void update_engine(Soldier& s);
-    void draw_vehicle(Canvas& canvas, const Soldier& s);
+    void update_wrecks();
+    void man(Soldier& s);
+    static bool leaves(Actor& a);
+    static void brake(Actor& a, bool manned);
+    static void climb_out(const Actor& vehicle, Actor& rider, Soldiers& crew);
+    void park(Actor&& vehicle, Actor& rider, Soldiers& crew);
+    std::list<Actor>::iterator vehicle_at(const Actor& who);
+    Actor take_vehicle(Actor& who);
+    void abandon(Actor& a);
+    void wreck(Actor&& a);
+    void ride(uint32_t input);
+    void throw_piece(int x, int y, bool wet = false);
+    void drive(Actor& a);
+    void splash(const Actor& a);
+    void smoke(const Actor& a, int mask, uint32_t look, uint32_t wet_look, int vy);
+    void blow_up(const Actor& a);
+    void draw_vehicle(Canvas& canvas, const Actor& a, bool manned, int place);
     Squad squad();  // who of the player's side can be hit
     const Actor* find_friend(int id) const;
     void join(Soldiers& from, Soldiers::iterator who, bool turned);
@@ -156,12 +172,16 @@ private:
     void say(int x, int y, const std::string& text, uint32_t tiles, int ticks, int vx, int vy);
     void draw_balloon(Canvas& canvas, const Effect& e);
     void stand_at(const Object* sign);
+    void leave_tail(const Shot& s);
+    void bounce(const Shot& s);
+    void smoke_out(const Shot& s);
+    void finish(const Shot& s, int list, Shot::End end);
     void update_shots(int list);
     void update_blasts(int list);
     void burst(const Shot& s, int list, int x, int y);
     void update_enemies();
     void fire(Actor& who, int list, int owner);
-    void launch(Actor& who, const Launch& from, const Weapon& weapon, int list, int owner);
+    void launch(Actor& who, const std::vector<Launch>& volley, const Weapon& weapon, int list, int owner);
     void flash(uint32_t sequence, int x, int y);
     void die(Actor& who);  // leaves things behind; the body is up to the caller
     // A sound from a place in the level, as the player hears it (0x426a11).
@@ -184,7 +204,8 @@ private:
     Place* here_;
     Motions motions_;
     Armoury armoury_;
-    Actor player_;
+    Actor player_;  // or the vehicle the player is in
+    std::optional<Actor> rider_;  // the player, while inside one
     Soldiers squad_;  // followers, in the order they walk; the first lends its weapon
     int next_id_ = kPlayerId + 1;
     int followers_before_ = 0;

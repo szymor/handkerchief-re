@@ -107,21 +107,27 @@ void Play::update_farce()  // 0x4444fb
         flash(kBang, x, y);
         effects_.back().behind = true;
         puff(kBangSmoke, x, y);
-        for (int i = 0; i < 4; ++i) {  // 0x427c5a: pieces that hurt nobody
-            const int r = machine_.level_random();
-            Launch from;
-            from.x = x, from.y = y;
-            from.right = r & 2;
-            from.slope = machine_.level_random() & 3;
-            from.vx = machine_.level_random();
-            from.vy = machine_.level_random();
-            Shot s(motions_, *armoury_.get(kDebris[r & 1]), from);
-            s.life = std::max(s.life + (r >> 3), 0);
-            debris_.push_back(s);
-        }
+        for (int i = 0; i < 4; ++i) throw_piece(x, y);
         sound_at(0x1e | (~machine_.random() & 1), f.x, f.y);
     }
     ++f.sunk;
+}
+
+void Play::throw_piece(int x, int y, bool wet)  // 0x427c5a: debris that hurts nobody
+{
+    const int r = machine_.level_random();
+    Launch from;
+    from.x = x, from.y = y;
+    from.right = r & 2;
+    from.slope = machine_.level_random() & 3;
+    from.vx = machine_.level_random();
+    from.vy = machine_.level_random();
+    from.wet = wet;
+    from.debris = true;
+    Shot s(motions_, *armoury_.get(kDebris[r & 1]), from);
+    s.life = std::max(s.life + (r >> 3), 0);
+    s.wet = wet;
+    debris_.push_back(s);
 }
 
 void Play::puff(uint32_t sequence, int x, int y)
@@ -133,14 +139,12 @@ void Play::puff(uint32_t sequence, int x, int y)
 void Play::update_debris()
 {
     std::erase_if(debris_, [&](Shot& s) {
+        leave_tail(s);
         if (!s.fly(here_->scene.rock(), wind())) return true;
         const Shot::End end = s.land(motions_, here_->scene.rock());
-        if (end == Shot::Bounced) sound_at(s.weapon->bounce_sound, s.body.x, s.body.y, 0, any_pitch());
-        if (end == Shot::HitWall) {
-            flash(s.weapon->wall_effect, s.body.x, s.body.y);
-            sound_at(s.weapon->wall_sound, s.body.x, s.body.y, 0, any_pitch());
-        }
-        return end == Shot::HitWall || end == Shot::Expired;
+        if (s.bounced_now) bounce(s);
+        finish(s, 0, end);
+        return end != Shot::Flying;
     });
 }
 

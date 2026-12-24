@@ -122,7 +122,7 @@ PostControl::Sight PostControl::look(const Actor& self, const Squad& targets) co
     close.left -= self.body.w;
     close.right += self.body.w;
     const int dx = target->body.x - self.body.x, dy = target->body.y - self.body.y;
-    const bool near = target == targets.front() ? first_at(targets, close) != nullptr : target->touches(close);
+    const bool near = target->touches(close);
     s.far = !near && std::abs(dx) >= self.reach;
     s.side = dx < -10 ? 0 : dx > 10 ? 1 : -1;
     s.level = dy < -10 ? 0 : dy > 10 ? 1 : -1;

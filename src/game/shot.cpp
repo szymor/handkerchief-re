@@ -17,8 +17,10 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
     w.keep = byte(va + 0x12);
     w.w = int16_t(exe.u32(va + 0x14));
     w.h = int16_t(exe.u32(va + 0x16));
+    w.bounce_effect = exe.u32(va + 0x28);
     w.wall_effect = exe.u32(va + 0x2c);
     w.smoke = exe.u32(va + 0x44);
+    w.wet_smoke = exe.u32(va + 0x48);
     w.tail = exe.u32(va + 0x20);
     w.trail = exe.u32(va + 0x24);
     w.sound_loops = exe.u32(va + 0x50) & 1;
@@ -43,7 +45,13 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
         w.armour_effect[i] = exe.u32(va + 0x3c + i * 4);
         w.look[i] = exe.u32(va + 0x70 + i * 4);
     }
+    for (uint32_t side = 0; side < 2; ++side)
+        for (uint32_t n = 0; n < 3; ++n) {
+            const uint32_t table = exe.u32(va + 0x78);
+            w.crew_look[side][n] = table ? exe.u32(table + side * 16 + n * 4) : w.look[side];
+        }
     load_flight(exe, exe.u32(va + 4), exe.u32(va + 8), w);
+    w.own_life = w.life;
     if (i32(va + 0x60) >= 0) w.life = i32(va + 0x60);
     return w;
 }
@@ -78,9 +86,11 @@ Shot::Shot(const Motions& motions, const Weapon& w, const Launch& from)
     body = {from.x, from.y, w.w, w.h, w.w / -2, w.h / -2};
     vx = w.speed[from.slope][0] * side + from.vx;
     // On level ground the y value is not mirrored; it lifts grenades both ways.
-    vy = w.speed[from.slope][1] * (from.slope % 6 ? side : 1) + from.vy;
+    vy = w.speed[from.slope][1] * (from.slope % 6 && !from.debris ? side : 1) + from.vy;
+    if (from.aimed) vx = from.vx, vy = from.vy, life = w.own_life;
     if (!floor_y) floor_y = from.y + w.h * 2;
-    anim.sequence = w.look[from.right];
+    const bool right = from.aimed ? vx >= 0 : from.right;
+    anim.sequence = from.crew > 0 ? w.crew_look[right][std::min(from.crew, 3) - 1] : w.look[right];
     const AnimStep s = motions.step(anim.sequence, 0);
     anim.ticks = anim.left = s.ticks;
     anim.flags = s.flags;  // the picture itself appears one tick later
@@ -194,11 +204,12 @@ Shot::End Shot::land(const Motions& motions, const Rock& rock)
     wet = cells & kWater;
     Bounce turn = Slid;
     if ((cells & stops_) || rolling) turn = bounce(rock);
+    bounced_now = turn == Turned;
     if (turn == Stopped) return HitWall;
-    if (life && --life == 0) return Expired;
-    if (!(weapon->damage_kind & 0x20000) && anim.finished(motions)) return Expired;
+    if (life && --life == 0) return TimedOut;
+    if (!(weapon->damage_kind & 0x20000) && anim.finished(motions)) return BurntOut;
     frame = anim.advance(motions, frame);
-    return turn == Turned ? Bounced : Flying;
+    return Flying;
 }
 
 Blast::Blast(const Motions& motions, const Shot& s, int at_x, int at_y)

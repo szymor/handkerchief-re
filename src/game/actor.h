@@ -49,6 +49,7 @@ struct ActorDef {
     uint32_t drops = 0;       // +0xdc: item left behind, address; 0: none
     int drops_money = 0;      // +0xe0: how many coins; negative: bags
     uint32_t face_tile = 0, status_tile = 0;  // +0xe4, +0xe8: its pictures in the HUD
+    uint32_t wreck_flash = 0;  // +0x44: shown when a vehicle blows up
     int trail = 0;            // +0x10: steps remembered for a follower
     int lag[3] = {};          // +0x14: steps a follower stays behind: on land, in water, on a ladder
     int least_lag = 0;        // +0x20: and while the leader stands
@@ -150,16 +151,22 @@ struct Launch {
     uint8_t floor = 0;    // kinds of floor the shooter stood on; they stop the shot too
     int floor_y = 0;
     bool wet = false;
+    bool aimed = false;   // vx, vy are the whole speed (0x4279da)
+    bool debris = false;  // rises to both sides alike (0x427c5a)
+    int crew = 0;         // how many fire it from a vehicle; it looks stronger
 };
 
 struct Weapon;
 
 // Where a character was; its follower goes there (0x417e46).
+constexpr uint32_t kThroughDoor = 0xc0;  // Actor::hit: appeared elsewhere in this level
+
 struct Footstep {
     int x = 0, y = 0;
     bool jumped = false;
     int pose = 0;
     bool right = false;
+    bool door = false;  // it came out of a door here: followers appear here too
 };
 
 struct Shower {
@@ -171,6 +178,8 @@ struct Shower {
 struct Pond {
     uint32_t flags = 0;             // +0: 1 cold, 2 hot, 4 poisonous
     int harm = 0, harm_afloat = 0;  // +0x30, +0x34: change of health per tick
+    uint8_t surface = 0;            // +4: the cells it is made of
+    uint32_t splash = 0, plunge = 0, bubble = 0;  // +0x38: pictures
 };
 
 class Actor {
@@ -186,8 +195,11 @@ public:
     // `use` tries the doors and other things the character stands at. If it went
     // through one, `use` has moved it and returns the ground it is on now.
     using Use = std::function<const Rock*()>;
-    bool move(const Rock& rock, const Decide& decide, const Use& use = {}, const Actor* leader = nullptr);
-    void leave_trail(bool still);  // in 0x418e47, after moving
+    // `board` says whether there is a vehicle to get into; the character then stops
+    // right there, and the caller puts it inside.
+    using Board = std::function<bool()>;
+    bool move(const Rock& rock, const Decide& decide, const Use& use = {}, const Actor* leader = nullptr, const Board& board = {});
+    void leave_trail(bool still, const Actor* leader = nullptr);  // in 0x418e47, after moving
     void reset_trail();            // 0x41d290: as if it had always been here
     void place(int x, int y);      // 0x41d14e: puts the character there, standing
     void turn_coat();              // 0x419acf: forget what it was doing
@@ -227,6 +239,16 @@ public:
     uint32_t hit = 0;             // +0x108
     uint32_t noise = 0;           // +0x98: the long sound of its weapon
     uint32_t suffering = 0, contact = 0, steps = 0;  // +0x9c, +0xa0, +0xa4: long sounds
+    uint32_t engine = 0;          // +0x11c: a vehicle's, while somebody is inside
+    int alarm = 0;                // +0x118: a vehicle after a turning bomb; the second one ends it
+    int crew = 1;                 // message 2: how many arms fire from a vehicle
+    struct Dip {                  // the water it moved in this tick
+        unsigned water = 0;       // 1: up to the waist, 2: deeper
+        bool again = false;       // it was in already
+        bool plunges = false;     // a leader who falls in
+        int x = 0, y = 0;
+        Rect box;
+    } dip;
     uint32_t intent = 0;          // +0x10a: actions accepted this tick
     uint32_t effects = 0;         // +0x10c
     Animation anim;
@@ -235,7 +257,7 @@ public:
     const Weapon* weapon = nullptr;
     const Weapon* bombs = nullptr;
     int reach = 0x50;              // message 0x11: preferred distance to a target
-    std::optional<Launch> launched, thrown;  // shots fired this tick
+    std::vector<Launch> launched, thrown;  // shots fired this tick
     const Weapon* thrown_with = nullptr;
     int *rounds = nullptr, *bomb_rounds = nullptr;  // ammunition; null: no limit
     // The leader's own bombs turn enemies. The second needs a full charge.
@@ -256,7 +278,7 @@ private:
     bool throw_bomb(int dx);  // 0x41e329
     void lose(int amount, uint32_t side = 0);
 
-    const Motions& motions_;
+    std::reference_wrapper<const Motions> motions_;
     ActorDef def_;
 };
 

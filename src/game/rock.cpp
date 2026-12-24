@@ -6,6 +6,19 @@ namespace hdk {
 
 Rock::Rock(const Grid& grid) : width_(int(grid.width)), height_(int(grid.height)), cells_(grid.cells) { find_roofs(); }
 
+int Rock::surface(int x, int y, uint8_t bits) const
+{
+    int row = y >> 2;
+    if (!(at(x >> 2, row) & bits)) {
+        while (++row < height_)
+            if (at(x >> 2, row) & bits) return row * 4;
+    } else {
+        for (; row > 0; --row)
+            if (!(at(x >> 2, row - 1) & bits)) return row * 4;
+    }
+    return y;
+}
+
 uint8_t Rock::at(int column, int row) const
 {
     if (column < 0 || row < 0 || column >= width_ || row >= height_) return 0;

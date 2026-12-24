@@ -60,7 +60,7 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
     const int x = kRowX, y = kRowY + place * 20;
     if (bars.who != &a) bars = {&a, {}, {}};
     uint32_t face = a.def().face_tile, look = a.def().status_tile;
-    if (a.status & 0x400) look = a.def().va == kGhost ? 0x10008012 : kRejoicing + (place ? 0 : 0x80001b6);  // 0x42e388, 0x4395c1
+    if ((a.status & 0x400) && !(a.def().traits & 0xc0000)) look = a.def().va == kGhost ? 0x10008012 : kRejoicing + (place ? 0 : 0x80001b6);  // 0x42e388, 0x4395c1
     int color = kHealthy;
     if (!a.health)
         face = look = kDead;

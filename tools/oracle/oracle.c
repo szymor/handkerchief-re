@@ -9,6 +9,7 @@
 //               dropped items, the player's followers and the level's name
 //   HDK_TICKS   stop after this many ticks
 //   HDK_SAFE    if set, the player cannot die (the original's own -u switch)
+//   HDK_LEVEL   level a new game starts in instead of a0
 //   HDK_RAIN    tick at which the level's `weather` switch is turned on
 //   HDK_PAUSE   "tick": presses the pause key (F1) after that tick
 //   HDK_PLACE   "tick x y": moves the player there after that tick
@@ -35,6 +36,7 @@ struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
                                  // 5: follower (list: its place in the row), 6: waiting to join,
                                  // 7: speech balloon, 8: weather and wind, 9: number of drawn frames, and
                                  // the random position when the title's player decided
+                                 // 10: empty vehicle, 11: rider (list: 0 the player, else 1 + its enemy's place)
     unsigned at;
 };
 enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78, kFollowerSize = 0x130 };
@@ -59,12 +61,14 @@ static void put_list(int kind, int number, const int* list)
     for (int i = 0; list && i < list[2]; ++i) {
         const int* o = ((const int**)list[1])[i];
         if (!o) continue;
+        const int* rider = kind == 1 && o[0x78 / 4] >= 0x483280 && o[0x78 / 4] <= 0x483a40 ? (const int*)o[0x114 / 4] : 0;
+        if (rider) put(11, i + 1, rider, kEnemySize, 0, 0);
         if (kind == 1 || kind == 6)
             put(kind, number, o, kEnemySize, (void*)o[0x7c / 4], kControlSize);
         else if (kind == 5)
             put(kind, i, o, kFollowerSize, 0, 0);
         else
-            put(kind, number, o, kind == 3 ? kItemSize : kShotSize, 0, 0);
+            put(kind, number, o, kind == 3 ? kItemSize : kind == 10 ? kEnemySize : kShotSize, 0, 0);
     }
 }
 
@@ -169,6 +173,9 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     for (int i = 0; i < shots[2]; ++i) put_list(2, i, ((const int**)shots[1])[i]);
     put_list(3, 0, (const int*)stage[0x4c / 4]);
     if (player) put_list(5, 0, player);
+    if (player && player[0x78 / 4] >= 0x483280 && player[0x78 / 4] <= 0x483a40 && player[0x114 / 4])
+        put(11, 0, (const int*)player[0x114 / 4], kActorSize, 0, 0);
+    put_list(10, 0, (const int*)stage[0x54 / 4]);
     put_list(6, 0, (const int*)stage[0x58 / 4]);
     put_list(6, 1, (const int*)stage[0x5c / 4]);
     const int* effects = (const int*)stage[0x44 / 4];
@@ -225,6 +232,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     *(int*)(t + 6) = 0x456521 - (int)(t + 10);
     original_demo = (void*)t;
     hook(0x45651c, demo);
+    if (getenv("HDK_LEVEL")) *(const char**)0x4899a0 = strdup(getenv("HDK_LEVEL"));
     hook(0x4540c2, logos);
     if (!getenv("HDK_TITLE")) hook(0x45613a, title_loop);
     hook(0x421ec3, limiter);

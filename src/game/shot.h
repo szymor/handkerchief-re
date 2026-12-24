@@ -13,16 +13,19 @@ struct Weapon {  // for example 0x481498, the pistol
     uint32_t flash[2] = {};    // +0x18: muzzle effect, left and right
     uint32_t tail = 0;         // +0x20: left behind at every step
     uint32_t trail = 0;        // +0x24: smoke left behind now and then
+    uint32_t bounce_effect = 0;  // +0x28
     uint32_t wall_effect = 0;  // +0x2c
-    uint32_t smoke = 0;        // +0x44: left behind where it ends
+    uint32_t smoke = 0, wet_smoke = 0;  // +0x44: left behind where it ends, dry or in rain
     uint32_t hit_effect[2] = {}, armour_effect[2] = {};  // +0x34, +0x3c
     int sound[2] = {};         // +0x52: fired by the player, by an enemy
     bool sound_loops = false;  // +0x50 bit 0: one long sound while it fires
     int bounce_sound = 0;      // +0x5a
     int wall_sound = 0, hit_sound[2] = {};  // +0x5b, +0x5e: flesh, vehicle; 0xff: none
     int life = 0;              // +0x60
+    int own_life = 0;          // the ball's own, for a fan of shots
     int damage = 0, damage_step = 0, damage_step_wet = 0;  // +0x64
     uint32_t look[2] = {};     // +0x70: animation, left and right
+    uint32_t crew_look[2][3] = {};  // +0x78: the same when one, two or three fire it from a vehicle
     // The explosion at +0x4c, if there is one.
     bool explodes = false;
     uint32_t blast_kind = 0, blast_look = 0;
@@ -63,12 +66,13 @@ struct Wind {
 };
 
 struct Shot {
-    enum End { Flying, Bounced, HitWall, Expired };
+    enum End { Flying, HitWall, TimedOut, BurntOut };  // the last: its pictures are over
 
     Shot() = default;
     Shot(const Motions& motions, const Weapon& weapon, const Launch& from);  // 0x427b2e
     // One tick without the test for characters, which the caller makes between
     // the two halves (0x428235, 0x42729f).
+    bool bounced_now = false;  // in this tick, even if it was its last
     bool fly(const Rock& rock, const Wind& wind);  // false: left the level
     End land(const Motions& motions, const Rock& rock);
 

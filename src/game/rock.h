@@ -36,6 +36,7 @@ public:
     // Takes such a piece away again: its cells are marked with 0x80 (0x40c44f).
     void remove(const Grid& piece, int x, int y);
 
+    int surface(int x, int y, uint8_t bits) const;  // 0x40bb19: where such cells begin, seen from there
     bool open_sky(int x, int y) const;  // 0x40c600: nothing overhead, so rain falls here
     void find_roofs();                  // 0x40c4f2
 

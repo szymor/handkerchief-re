@@ -457,7 +457,8 @@ std::optional<Pond> Scene::pond_at(const Rect& r)
             const int right = left + int(o.grid.width) * 40, bottom = top + int(o.grid.height) * 40;
             const uint32_t def = definition(o, kPondDefs);
             if (def && left < r.right && r.left < right && top < r.bottom && r.top < bottom)
-                found = Pond{assets_.exe.u32(def), int(assets_.exe.u32(def + 0x30)), int(assets_.exe.u32(def + 0x34))};
+                found = Pond{assets_.exe.u32(def), int(assets_.exe.u32(def + 0x30)), int(assets_.exe.u32(def + 0x34)),
+                             uint8_t(assets_.exe.u32(def + 4)), assets_.exe.u32(def + 0x38), assets_.exe.u32(def + 0x3c), assets_.exe.u32(def + 0x40)};
         }
         for (const Object& c : o.children) self(self, c);
     };
