@@ -30,6 +30,7 @@ public:
     void settle();  // the level's own heights are at their ends when it is entered again (0x4418ca)
 
 private:
+    friend struct Snapshot;
     enum Kind { Plain, Rain, Wind, WindDirection, Key, Clear, Stage };
     struct Switch {
         Kind kind;

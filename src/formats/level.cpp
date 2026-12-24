@@ -285,6 +285,12 @@ Level load_level(const std::filesystem::path& path)
         }
         ++seen;
     }
+    int serial = 0;
+    const auto number = [&](const auto& self, Object& o) -> void {
+        o.serial = ++serial;
+        for (Object& c : o.children) self(self, c);
+    };
+    for (Object* o : {&level.vista, &level.stage, &level.front, &level.gimk, &level.exits, &level.items, &level.enemies, &level.outs}) number(number, *o);
     if (seen != 10) throw FormatError(level.name + ": expected 10 records, found " + std::to_string(seen));
     return level;
 }

@@ -143,6 +143,7 @@ public:
     uint32_t actions(uint32_t keys, uint32_t last_result);
 
 private:
+    friend struct Snapshot;
     bool crouching_;
 };
 
@@ -268,6 +269,7 @@ public:
     const Weapon* thrown_with = nullptr;
     bool* sends = nullptr;  // the first follower is a small soldier: to shoot is to send it off
     int *rounds = nullptr, *bomb_rounds = nullptr;  // ammunition; null: no limit
+    int bomb_price = 0;  // not 0: `bomb_rounds` is money, and each throw costs so much
     // The leader's own bombs turn enemies. The second needs a full charge.
     const Weapon* turning_bombs[2] = {};
     int charge = 0;                        // +0x11c, 1/65536 health

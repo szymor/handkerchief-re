@@ -26,6 +26,11 @@ struct Object {
     std::map<std::string, int32_t> num;       // class-specific numbers
     Grid grid;                    // CEarthRock, CEarthFluct, CPond
     std::vector<Object> children;
+    int serial = 0;               // place in the level, parents first
+};
+// For maps that are gone through in the order of the level.
+struct LevelOrder {
+    bool operator()(const Object* a, const Object* b) const { return a->serial < b->serial; }
 };
 
 // A named moving height used by water and moving ground (CFListStagePos).

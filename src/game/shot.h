@@ -6,6 +6,7 @@
 namespace hdk {
 
 struct Weapon {  // for example 0x481498, the pistol
+    uint32_t va = 0;           // where it was read; 0: made up here
     uint32_t flags = 0;        // +0, see 0x41db15
     uint32_t damage_kind = 0;  // +0xc, bits 12-15: poison, acid, cold, heat
     int cooldown = 0, fire_at = 0, keep = 0;  // +0x10: ticks per shot, tick it fires, shortest hold
@@ -29,6 +30,7 @@ struct Weapon {  // for example 0x481498, the pistol
     uint32_t crew_look[2][3] = {};  // +0x78: the same when one, two or three fire it from a vehicle
     // The explosion at +0x4c, if there is one.
     bool explodes = false;
+    bool only_blast = false;   // see Armoury::blast
     int blast_at = 0;          // whom it hurts when nobody fired it: 2 enemies, 4 the player's side
     uint32_t blast_kind = 0, blast_look = 0;
     Rect blast_area{};
@@ -55,7 +57,7 @@ public:
     {
         if (!va) return nullptr;
         auto it = weapons_.find(va);
-        if (it == weapons_.end()) it = weapons_.emplace(va, load_weapon(exe_, va)).first;
+        if (it == weapons_.end()) it = weapons_.emplace(va, load_weapon(exe_, va)).first, it->second.va = va;
         return &it->second;
     }
     // An explosion without a weapon.
@@ -63,7 +65,7 @@ public:
     {
         if (!va) return nullptr;
         auto [it, fresh] = weapons_.try_emplace(va);
-        if (fresh) load_blast(exe_, va, it->second);
+        if (fresh) load_blast(exe_, va, it->second), it->second.va = va, it->second.only_blast = true;
         return &it->second;
     }
 
@@ -112,6 +114,7 @@ struct Shot {
 
 private:
     friend struct Item;
+    friend struct Snapshot;
     uint8_t cells_touched(const Rock& rock) const;
     // 0x4276bc. Stopped: the end; Slid: no change of direction worth a sound.
     enum Bounce { Stopped, Slid, Turned };

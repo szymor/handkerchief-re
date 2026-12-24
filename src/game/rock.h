@@ -42,6 +42,7 @@ public:
     void find_roofs();                  // 0x40c4f2
 
 private:
+    friend struct Snapshot;
     template <typename F> void each(const Rect& r, F f);
     int width_, height_;
     std::vector<uint8_t> cells_;

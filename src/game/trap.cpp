@@ -283,6 +283,7 @@ void Play::hit_trap(Trap& t, const Shot& s)  // 0x4494a4
     t.health -= s.damage;
     t.struck = s.vx > 0 ? 2 : 1;
     if (t.health > 0) return;
+    count(Progress::Wrecks);
     blow_up(t, false);
     here_->scene.block(t, false);
     here_->scene.switches().operate(t.object->text.at("switch"), int8_t(t.object->num.at("value")));

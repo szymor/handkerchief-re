@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdlib>
 
+#include "game/panel.h"
 #include "game/text.h"
 
 namespace hdk {
@@ -138,6 +139,15 @@ constexpr uint8_t kSpeechColor = 0xd6;
 constexpr uint32_t kUsualFollowers = 0x489928, kPriceByWorld = 0x489950, kPrizes = 0x4871b8, kMedal = 0x47fcc0, kGlucose = 0x47fac8, kServed = 0x4929f0,
                    kFrostSmoke = 0x492a68, kHeatSmoke = 0x492a40, kPoisonSmoke = 0x492978, kPoisonSmokeInRain = 0x4929a0, kSplash = 0x491c58, kDropSplash = 0x491cd0, kDigits = 0x8000;
 constexpr int kLabelTicks = 100;
+constexpr uint32_t kKeysByWorld = 0x489900, kDecorated = 0x492ef0, kPromoted = 0x492f08;
+constexpr int kMostMedals = 5, kBossMusic = 0x62;
+constexpr int kLastWorld = 9, kMoneyThrown = 1000;  // J
+constexpr int kTradeMusic = 0x66;
+constexpr uint32_t kMoneyBomb = 0x482688;
+constexpr int kCoin = 1000;  // what the money box counts for each
+constexpr uint32_t kTransforming = 0x492f70, kButterfly = 0x4931e8;
+constexpr uint32_t kCredits = 0x472320, kLastCredit = 0x4723e0;
+constexpr int kEndingMusic = 0x64;
 constexpr int kFullCharge = 0x140000, kMostFollowers = 5, kGhostLife = 749, kWait = 125;
 
 constexpr std::pair<const char*, PostControl::Kind> kControls[] = {
@@ -211,8 +221,10 @@ Play::Play(Assets& assets, Machine& machine, SoundQueue& sounds, const std::stri
         start_demo();
         return;
     }
+    for (size_t i = 0; i < progress_.keys.size(); ++i) progress_.keys[i] = int(assets.exe.u32(kKeysByWorld + 4 * uint32_t(i)));
     assets.load_hud();
     assets.load_sky(here_->scene.sky_number());  // the palette was just reset
+    show_progress(here_->scene.switches(), world());
     announce();
 }
 
@@ -254,14 +266,20 @@ uint32_t Play::demo_actions()
     return out;
 }
 
-Play::Place& Play::load(const std::string& level)
+Play::Place& Play::load(const std::string& name)
 {
+    const std::string level = lower(name);
     auto& place = places_[level];
     if (!place) {
         Level l = load_level(find_nocase(assets_.root, "System/" + level + ".hdk"));
         l.name = level;
         place = std::make_unique<Place>(Place{Scene(assets_, machine_, std::move(l)), {}, {}, {}, {}, {}, {}, {}, {}});
         place->farces = load_farces(place->scene.level());
+        const auto look = [&](const auto& self, const Object& o) -> void {
+            if (const auto s = o.cls == "CMapKey" ? place->scene.sign(o) : std::nullopt; s && s->kind == Scene::Sign::MoneyBox) place->money_box = &o;
+            for (const Object& c : o.children) self(self, c);
+        };
+        look(look, place->scene.level().gimk);
     }
     return *place;
 }
@@ -286,8 +304,10 @@ void Play::enter(const std::string& level)  // 0x425fc3
     for (Actor& a : here_->wrecks) quiet(a);
     quiet_scene();
     Place& next = load(level);
+    show_progress(here_->scene.switches(), next.scene.level().name[0] - 'a');
     next.scene.continue_from(from);
     here_ = &next;
+    next.scene.turned_doors();  // what happened elsewhere is not heard
     for (auto& list : shots_) list.clear();
     for (auto& list : blasts_) list.clear();
     effects_.clear();
@@ -303,28 +323,110 @@ void Play::enter(const std::string& level)  // 0x425fc3
     announce();
 }
 
+void Play::show_progress(Switches& switches, int world) const
+{
+    if (world < 0 || world >= Progress::kWorlds) return;
+    switches.set("clear", progress_.clear[size_t(world)]);
+    switches.set("key", progress_.keys[size_t(world)] ? 0 : 2);
+}
+
 // 0x45525d: the first visit to each part of a world's day is announced.
 void Play::announce()
 {
     const std::string& name = here_->scene.level().name;
-    const int world = name[0] - 'a', part = name[1] - '0';
-    if (world < 0 || world > 9 || part < 0 || part > 2 || part < progress_[size_t(world)]) return;
-    progress_[size_t(world)] = part + 1;
+    const int w = world(), part = name[1] - '0';
+    if (w < 0 || w >= Progress::kWorlds || part < 0 || part > 2) return;
+    int& parts = progress_.parts[size_t(w)];
+    if (progress_.clear[size_t(w)] == 2) {
+        parts = 5;
+        banner_ = Hud::cleared();
+        return;
+    }
+    if (part < parts) {
+        banner_ = {};
+        return;
+    }
     pause_ = 75;
-    banner_ = 50;
+    banner_ = Hud::announcement(w, part);
     sounds_.stop_all();
     music_handle_ = 0;
+    parts = part + 1;
     jingle_ = part == 0 ? 0x5f : 0x5d;
-    const bool quiet = name.size() == 2 && (world < 4 || world == 9);
-    music_ = part == 0 ? (quiet ? -1 : 0x68) : part == 1 ? 0x65 : -1;
+    music_ = part == 1 ? 0x65 : -1;
+    if (part) return;
+    if (!std::exchange(progress_.traded[size_t(w)], true)) start_trade();
+    if (name.size() == 2 && (w < 4 || w == 9)) {
+        if (!here_->scene.switches().value("nurse")) master_ = false;
+    } else {
+        music_ = 0x68;
+        caption_ = {0, 0x801bu - (w < 4 || w > 7), {}, 0, 100};
+    }
+}
+
+void Play::start_trade()
+{
+    std::vector<Trade::Entry> all;
+    for (const Soldier& s : squad_) all.push_back(Trade::entry(assets_.exe, s.actor.def().va, s.medals));
+    trade_.emplace(std::move(all), std::max(world() - 1, 0));  // the one that is left
+    play_music(kTradeMusic);
+    (rider_ ? *rider_ : player_).change_health(0xa0000);
+}
+
+void Play::step_trade(Canvas& canvas, bool button)  // 0x454f59
+{
+    trade_->step();
+    assets_.palette.clear_offsets();
+    trade_->draw(canvas, assets_, machine_, progress_);
+    if (!button || !trade_->done()) return;
+    for (Soldier& s : squad_) quiet(s.actor);
+    squad_.clear();
+    arm();
+    money_ += trade_->total();
+    trade_.reset();
+    wants_to_save_ = true;
+}
+
+void Play::count_save(bool alone)  // 0x452200
+{
+    if (alone) {
+        count(Progress::Losses, int(squad_.size()));
+        for (Soldier& s : squad_) quiet(s.actor);
+        squad_.clear();
+        arm();
+    }
+    count(Progress::Saves);
+}
+
+void Play::beat_world()  // 0x44d332, 0x4554e2
+{
+    here_->scene.switches().set("clear", 2);
+    const int w = world();
+    if (w < 0 || w >= Progress::kWorlds) return;
+    progress_.clear[size_t(w)] = 2;
+    here_->scene.end_night();
+    int& parts = progress_.parts[size_t(w)];
+    if (parts >= 4) return;
+    parts = 4;
+    banner_ = Hud::beaten(w);
+    sounds_.stop_all();
+    music_handle_ = 0;
+    sounds_.play(0x5a);
+}
+
+void Play::count_hit(const Weapon& w, int list, uint32_t effect)
+{
+    if (!list || (!(effect & Actor::kStopped) && (w.damage_kind & 0x10000))) return;
+    if (w.damage_kind & 5) count(Progress::Hits);
+    if (w.damage_kind & 2) count(Progress::BombHits);
+    if (w.damage_kind & 0x40) count(Progress::TurningHits);
 }
 
 void Play::play_music(int id)  // 0x452439
 {
     if (music_handle_ && music_id_ == id) return;
-    if (music_handle_) sounds_.stop(music_handle_);
+    if (music_handle_) sounds_.stop(std::exchange(music_handle_, 0));
     music_id_ = id;
-    music_handle_ = sounds_.play(id, true);
+    if (id >= 0) music_handle_ = sounds_.play(id, true);
 }
 
 void Play::Place::bury(Actor&& who, int side)
@@ -404,6 +506,7 @@ void Play::spawn()
             }
             a.reach = k.reach;
             if (turns) a.hit |= 0x100;  // it waits for the player from the start
+            if (is_boss(a) && level()[1] == '2') play_music(kBossMusic);  // 0x42f165
             equip(a);
             list.push_back({next_id_++, std::move(a), c, k.ammo, k.ammo});
         };
@@ -613,6 +716,7 @@ bool Play::strike_prop(Shot& s, int list)
     s.touches = true;
     const uint32_t effect = a->take_hit(w.damage_kind, s.damage, s.vx >= 0, here_->scene.conditions().rain);
     if (effect & Actor::kNoEffect) return false;
+    count_hit(w, list, effect);
     if (!s.touched) sound_at(w.hit_sound[1], s.body.x, s.body.y, 0, any_pitch());
     if (!(effect & Actor::kStopped) && (w.damage_kind & 0x10000)) return false;
     const bool explodes = s.explodes() && !(effect & 0x10);
@@ -646,6 +750,7 @@ void Play::update_props()  // 0x4342aa
 void Play::wreck(Actor&& a, int list)
 {
     constexpr size_t kMostWrecks = 9;
+    count(Progress::Wrecks);
     quiet(a);
     a.turn_coat();
     a.status |= 2;
@@ -864,12 +969,22 @@ void Play::arm()
         me.bombs = armoury_.get(first->actor.def().weapon);
         me.bomb_rounds = &first->ammo;
     }
+    me.bomb_price = 0;
+    if (world() == kLastWorld && master_) {  // 0x43a9bb, 0x43adf1: only money is thrown here
+        me.weapon = nullptr;
+        me.bombs = me.status & 0x60 ? nullptr : armoury_.get(kMoneyBomb);
+        me.bomb_rounds = &money_;
+        me.bomb_price = kMoneyThrown;
+    } else if (!master_ && !demo_) {
+        me.bombs = nullptr;
+    }
     if (!rider_) return;
     player_.weapon = me.weapon;
     player_.bombs = me.bombs;
     player_.sends = me.sends;
     player_.rounds = me.rounds;
     player_.bomb_rounds = me.bomb_rounds;
+    player_.bomb_price = me.bomb_price;
     player_.bearer = nullptr;
     player_.crew = arms_in(squad_);
 }
@@ -964,6 +1079,21 @@ void Play::update_bodies(int side)
     }
 }
 
+// 0x43b2fd: five medals make an ordinary one a strong one, with what it has.
+void Play::promote(Soldier& s)
+{
+    Actor& a = s.actor;
+    a.set_definition(a.def().va + 5 * 0xf8);
+    a.max_health = a.def().health;
+    s.medals = 0;
+    flash(kPromoted, a.body.x, a.body.y);
+    effects_.back().follows = s.id;
+    effects_.back().behind = true;
+    a.hit |= 0x1000;
+    sound_at(0x4d, a.body.x, a.body.y);
+    arm();
+}
+
 void Play::update_squad()  // 0x4196af
 {
     if (rider_) return;  // they sit inside
@@ -1001,6 +1131,7 @@ void Play::update_squad()  // 0x4196af
             continue;
         }
         finish_tick(a, stood, int(std::distance(s, squad_.end())));
+        if (s->medals == kMostMedals && a.health) promote(*s);
         const bool first = s == squad_.begin();
         if (!s->speech.empty() && a.health && (a.result & 0x2003) == 3) {  // 0x431eb8
             if (!s->speech_wait) {
@@ -1226,9 +1357,15 @@ void Play::turn_key(const Object& o)  // 0x4477d6
 void Play::pay(int cost, int x, int y, int top)
 {
     money_ -= cost;
+    count(Progress::Spent, cost);
     sound_at(0x38, x, y);
+    show_price(cost, x, top);
+}
+
+void Play::show_price(int amount, int x, int top)
+{
     Effect e{x + (machine_.random() >> 6), top, {}, 0};
-    e.text = std::to_string(cost);
+    e.text = std::to_string(amount);
     e.price = e.behind = true;
     e.ticks = 13;
     effects_.push_back(std::move(e));
@@ -1236,8 +1373,128 @@ void Play::pay(int cost, int x, int y, int top)
 
 void Play::update_boxes()  // 0x446f48
 {
+    for (const Object* o : here_->scene.turned_doors()) sound_at(0x32, o->x, o->y);
     for (auto& [o, ticks] : here_->scene.busy())
         if (ticks && here_->scene.sign(*o)->kind == Scene::Sign::SaveBox && --ticks == 0) wants_to_save_ = true;
+    if (here_->money_box) update_money_box();
+}
+
+// The end of the game is a box that takes money, which the player's bombs are made of there.
+bool Play::strike_money_box(const Shot& s)  // 0x447613
+{
+    const Object* const o = here_->money_box;
+    if (!o || !(s.weapon->damage_kind & 0x80000000)) return false;
+    const Rect box = here_->scene.sign(*o)->rect, r = s.body.rect();
+    if (r.left >= box.right || box.left >= r.right || r.top >= box.bottom || box.top >= r.bottom) return false;
+    sound_at(0x38, o->x, o->y);
+    show_price(kCoin, o->x, box.top);
+    here_->scene.switches().operate(o->text.at("switch"), int8_t(o->num.at("value")));
+    box_money_ += kCoin;
+    end_at_thing(s, 1);
+    return true;
+}
+
+void Play::update_money_box()  // 0x446f48
+{
+    const Object& o = *here_->money_box;
+    const std::string& light = o.text.at("switch");
+    if (player_.body.y >= o.y + 32) return;
+    glide_to_ = {o.x, o.y};
+    here_->scene.switches().set(light, 0);
+    if (money_) return;
+    const bool rich = box_money_ > 9999;
+    if (!box_ticks_) {
+        if (!box_money_) return;
+        box_ticks_ = 200;
+        transform(1);
+    } else if (box_ticks_ < 0) {
+        if (!rich) return;
+        if (!(machine_.random() & 7)) butterfly(o.x, here_->scene.sign(o)->rect.top);
+        here_->scene.switches().operate(light, int8_t(o.num.at("value")));
+    } else if (--box_ticks_ == 125) {
+        transform(2);
+    } else if (!box_ticks_) {
+        box_ticks_ = -1;
+        caption_ = {0x8001, rich ? 0x8008u : 0x8111u, {}, 0, 250};
+        end_game();
+    }
+}
+
+void Play::transform(int state)  // message 0x13, 0x43a9bb
+{
+    transformation_ = state;
+    if (state != 2) return;
+    sound_at(0x50, player_.body.x, player_.body.y);
+    flash(kTransforming, player_.body.x, player_.body.y);
+    effects_.back().follows = kPlayerId;
+    effects_.back().behind = true;
+    const Rect r = player_.body.rect();
+    butterfly((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+}
+
+void Play::butterfly(int x, int y)  // 0x44c244
+{
+    constexpr int kSpeeds[8] = {-0x8000, -0x10000, -0x18000, -0x20000, 0x8000, 0x10000, 0x18000, 0x20000};
+    flash(kButterfly, x, y);
+    Effect& e = effects_.back();
+    e.butterfly = e.behind = true;
+    e.vx = kSpeeds[machine_.random() & 7];
+    e.vy = -0x20000;
+}
+
+void Play::end_game()  // message 5, 0x4551bf
+{
+    ending_ = Waiting;
+    ending_ticks_ = 0;
+    if (music_handle_) sounds_.fade(std::exchange(music_handle_, 0), -400);
+    play_music(kEndingMusic);
+}
+
+// Four things for each person: a picture of the task and its name, one of the person and theirs.
+// True while the last of them is not out of the picture. All of it is in HDKWIN.exe.
+bool Play::draw_credits(Canvas& canvas, uint32_t table, int& y) const  // 0x458693
+{
+    const Exe& exe = assets_.exe;
+    const int x = 0x80, top = canvas.area().top, bottom = canvas.area().bottom;
+    for (; exe.u32(table); table += 16, y += 0x80) {
+        if (y >= bottom || y + 0x80 < top) continue;
+        const auto put = [&](uint32_t tile, int at) {
+            const auto size = assets_.tile_rect(tile);
+            assets_.draw_tile(canvas, tile, x - size.w / 2, at);
+            return at + size.h;
+        };
+        int at = put(exe.u32(table), y) + 6;
+        draw_tile_text(canvas, assets_, exe.str(exe.u32(table + 4)), kSmallFont, x, at, Align::Centre);
+        at = put(exe.u32(table + 8), at + 12 + assets_.tile_rect(kSmallFont + ' ').h) + 4;
+        draw_tile_text(canvas, assets_, exe.str(exe.u32(table + 12)), kLargeFont, x, at, Align::Centre);
+    }
+    return y > top;
+}
+
+void Play::draw_ending(Canvas& canvas)  // 0x454908, 0x45888d
+{
+    const int bottom = canvas.area().bottom;
+    if (ending_ == Waiting) {
+        if (++ending_ticks_ > 250) ending_ = Credits, ending_ticks_ = 0;
+    } else if (ending_ == Credits) {
+        int y = bottom - ending_ticks_;
+        draw_credits(canvas, kCredits, y);
+        y += 0xa0;
+        if (draw_credits(canvas, kLastCredit, y)) {
+            ++ending_ticks_;
+        } else {
+            ending_ = Copyright;
+            ending_ticks_ = 0;
+            if (music_handle_) sounds_.finish(music_handle_);
+        }
+    } else if (ending_ == Copyright) {
+        const auto emblem = assets_.tile_rect(0x8002);
+        const int y = bottom - 32 - emblem.w, x = 40 + emblem.w;
+        assets_.draw_tile(canvas, 0x8002, 32, y);
+        assets_.draw_tile(canvas, 0x8130, x, y - 2);
+        draw_tile_text(canvas, assets_, assets_.exe.resource_string(4), kSmallFont, x, y + emblem.h - 2 * assets_.tile_rect(kSmallFont + ' ').h, Align::Left);
+        assets_.draw_tile(canvas, 0x8009, (Canvas::kWidth - assets_.tile_rect(0x8009).w) / 2, view_.top + view_.height / 2 - 64);
+    }
 }
 
 void Play::update_effects()
@@ -1251,6 +1508,19 @@ void Play::update_effects()
         if (e.bubble) {  // 0x416bed
             if (here_->scene.rock().at(e.x >> 2, (e.y - 24) >> 2) != kWater) return true;
             if (e.vy > -0x80000) e.vy -= 0x3333;
+            e.fraction_y += e.vy;
+            e.y += e.fraction_y >> 16;
+            e.fraction_y &= 0xffff;
+            e.frame = e.anim.advance(motions_, e.frame);
+            return false;
+        }
+        if (e.butterfly) {  // 0x44c510
+            if (e.y < 0) return true;
+            int vx = machine_.random() & 1 ? 0 : e.vx;
+            if (blow.strength && here_->scene.rock().open_sky(e.x, e.y)) vx += (blow.strength == 2 ? 0x40000 : 0x18000) * (blow.left ? -1 : 1);
+            e.fraction_x += vx;
+            e.x += e.fraction_x >> 16;
+            e.fraction_x &= 0xffff;
             e.fraction_y += e.vy;
             e.y += e.fraction_y >> 16;
             e.fraction_y &= 0xffff;
@@ -1295,7 +1565,7 @@ const Rock* Play::use()
         if (player_.intent & 0x10) swap();
         return nullptr;
     }
-    if (o->cls == "CExit") {
+    if (o->cls == "CExit" || o->cls == "CExitFlg") {
         go_through(*o);
         return &here_->scene.rock();
     }
@@ -1314,7 +1584,7 @@ const Rock* Play::use()
 
 void Play::go_through(const Object& exit)  // 0x42a917
 {
-    const std::string now = here_->scene.level().name, next = resolve(exit.text.at("target"), now);
+    const std::string now = here_->scene.level().name, next = lower(resolve(exit.text.at("target"), now));
     const std::string arrival = exit.text.at("arrival");
     const int kind = exit.num.at("kind");
     int x = kind & 1 ? player_.body.x - exit.x : 0, y = kind & 2 ? std::min(player_.body.y - exit.y, 0) : 0;
@@ -1341,7 +1611,7 @@ void Play::go_through(const Object& exit)  // 0x42a917
 }
 
 // 0x43ac97, 0x42f03d, 0x42e3f1. What the player has no use for goes to the
-// followers in turn (0x41e7bf). Medals (kind 6) do nothing, as in the original.
+// followers in turn (0x41e7bf).
 void Play::take(const ItemDef& item, int amount)
 {
     const auto sparkle = [&](uint32_t sequence, int id) {
@@ -1386,8 +1656,22 @@ void Play::take(const ItemDef& item, int amount)
         for (Soldier& s : squad_)
             if (amount && arms_of(s.actor.def().va) == item.kind) refill(s.ammo, s.ammo_max, s.id);
         break;
+    case ItemDef::Medal:  // 0x43aee7: only for the ordinary ones
+        for (Soldier& s : squad_) {
+            if (!arms_of(s.actor.def().va) || (s.actor.def().traits & kStrong)) continue;
+            sparkle(kDecorated, s.id);
+            s.actor.hit |= 0x1000;
+            const int used = std::min(amount, kMostMedals - s.medals);
+            s.medals += used;
+            amount -= used;
+            if (amount) continue;
+            s.ammo_max += 16;
+            break;
+        }
+        break;
     case ItemDef::Money:
         money_ += amount;
+        count(Progress::Earned, amount);
         sparkle(kPaid, kPlayerId);
         player_.hit |= 0x1000;  // rejoices
         break;
@@ -1493,6 +1777,7 @@ void Play::die(Actor& who)  // 0x42df5e, 0x43951a
 {
     const bool ghost = who.def().va == kGhost;
     quiet(who);
+    count(who.status & 0x200 ? Progress::Kills : Progress::Losses);
     if (who.def().wreck_flash && (who.result & 0xc000000)) {  // it was shot
         const Rect r = who.body.rect();
         flash(who.def().wreck_flash, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
@@ -1624,6 +1909,12 @@ void Play::fire(Actor& who, int list, int owner)
 
 void Play::launch(Actor& who, const std::vector<Launch>& volley, const Weapon& w, int list, int owner)
 {
+    if (list) {
+        const int many = int(volley.size());
+        if (&volley == &who.launched) count(Progress::Shots, many == 1 ? std::max(volley[0].crew, 1) : many);
+        else if (&w == who.turning_bombs[0] || &w == who.turning_bombs[1]) count(Progress::Turning);
+        else count(Progress::Bombs, many);
+    }
     for (Launch from : volley) {
         if (from.strays) from.x += machine_.level_random() >> 4;
         Shot s(motions_, w, from);
@@ -1711,6 +2002,7 @@ void Play::update_shots(int list)
             s.touches = true;
             const uint32_t effect = target.take_hit(w.damage_kind, s.damage, s.vx > 0, here_->scene.conditions().rain);
             if (effect & Actor::kNoEffect) return Missed;
+            count_hit(w, list, effect);
             for (Soldier& e : here_->enemies)
                 if (e.id == s.owner) e.control.on_target_hit();
             const bool vehicle = target.def().traits & kVehicle, right = s.vx >= 0;
@@ -1751,7 +2043,7 @@ void Play::update_shots(int list)
                 return true;
             }
         }
-        if (strike_prop(s, list) || strike_farce(s, list) || (list && strike_thing(s))) return true;
+        if (strike_prop(s, list) || strike_farce(s, list) || (list && strike_thing(s)) || strike_money_box(s)) return true;
         const Shot::End end = s.land(motions_, here_->scene.rock());
         if (s.bounced_now) bounce(s);
         finish(s, list, end);
@@ -1890,7 +2182,7 @@ bool Play::beat(const Actor& boss)
     if (!last && level()[1] != '2') return false;
     glare_ = -1;
     if (last) return false;
-    here_->scene.switches().set("clear", 2);
+    beat_world();
     for (Soldier& s : here_->enemies) {
         s.actor.health = 0;
         if (s.rider) s.rider->health = 0;
@@ -2018,6 +2310,12 @@ void Play::follow()
         camera_y_ = std::clamp(place->second - (256 - view_.top), 0, here_->scene.height() - view_.height);
         return;
     }
+    if (const auto place = std::exchange(glide_to_, std::nullopt)) {  // 0x411d9d
+        const int dx = place->first - camera_x_ - (view_.free.left + view_.free.right) / 2, dy = place->second - camera_y_ - (view_.free.bottom - view_.top);
+        camera_x_ = std::clamp(camera_x_ + std::clamp(dx, -8, 8), 0, here_->scene.width() - Canvas::kWidth);
+        camera_y_ = std::clamp(camera_y_ + std::clamp(dy, -8, 8), 0, here_->scene.height() - view_.height);
+        return;
+    }
     const auto axis = [](int camera, int low, int high, int free_low, int free_high, int size, int view) {
         const int start = camera;
         if (low - start < free_low) camera = low - free_low;
@@ -2046,26 +2344,32 @@ int Play::enemy_state() const
 void Play::step(Canvas& canvas, uint32_t buttons)
 {
     const uint32_t input = with_pressed(buttons, held_);
+    if (trade_) {
+        step_trade(canvas, buttons & kConfirm & ~held_);
+        held_ = buttons;
+        return;
+    }
     if (!pause_ && (buttons & kPause & ~held_)) {  // 0x454908
         paused_ = !paused_;
         paused_frames_ = 0;
     }
-    held_ = buttons & (kActionBits | kPause);
+    held_ = buttons;
     if (pause_) {  // 0x454908
         if (jingle_ >= 0) sounds_.play(std::exchange(jingle_, -1));
-        if (banner_) --banner_;
+        if (banner_.ticks) --banner_.ticks;
         if (--pause_ == 0) {
             fade_ = 0x100;
-            if (music_ >= 0) play_music(music_);
+            banner_ = {};
+            play_music(music_);
         }
+        follow();
         canvas.fill(0, 0, Canvas::kWidth, Canvas::kHeight, 0);
         assets_.palette.clear_offsets();
-        const std::string& name = here_->scene.level().name;
-        if (banner_) hud_.draw_announcement(canvas, machine_, name[0] - 'a', name[1] - '0');
+        hud_.draw_banner(canvas, machine_, banner_);
         return;
     }
 
-    if (paused_) {  // the picture goes on, without the game
+    if (paused_ && ending_ == None) {  // the picture goes on, without the game
         tint();
         draw(canvas);
         if (--paused_frames_ & 12) assets_.draw_tile(canvas, kPausedTile, Canvas::kWidth / 2 - assets_.tile_rect(kPausedTile).w / 2, view_.top + view_.height / 2 - 64);
@@ -2091,7 +2395,9 @@ void Play::step_demo(Canvas& canvas)
 void Play::tick(uint32_t input)  // 0x424c01
 {
     ++tick_;
-    if (caption_ticks_) --caption_ticks_;
+    if (caption_.ticks) --caption_.ticks;
+    if (banner_.ticks) --banner_.ticks;
+    count(Progress::Ticks);
     here_->scene.update();
     spawn();  // before anything that could throw a switch
     rain_front_.update(here_->scene.conditions(), machine_);
@@ -2150,6 +2456,7 @@ void Play::update_player(uint32_t input)
     if (rider_) return ride(input);
     const Rect stood = player_.body.rect();
     player_.set_definition(master_ ? kPlayerMaster : kPlayerStart);
+    if (transformation_ > 1) player_.hit |= 2;
     player_.charge_bomb();
     charge(player_);
     if (shield_) {  // 0x42ec3d
@@ -2196,7 +2503,9 @@ void Play::update_player(uint32_t input)
         return;
     }
     finish_tick(player_, stood, int(squad_.size()) + 1);
-    if (!master_) {  // 0x43a8b7: this form cannot charge bombs
+    const bool last = world() == kLastWorld;
+    if (last && transformation_) player_.stunned = 1;
+    if (!master_ || last) {  // 0x43a8b7: cannot charge bombs
         player_.status &= ~0x60u;
         player_.health += std::exchange(player_.charge, 0);
     }
@@ -2355,20 +2664,40 @@ void Play::draw(Canvas& canvas)
     for (const Shot& s : debris_) sprite(s.frame, 0, s.body.x, s.body.y);
     rain_front_.draw(canvas, assets_, here_->scene.rock(), camera_x_, camera_y_);
     here_->scene.draw(canvas, camera_x_, camera_y_, kFront);
-    if (caption_ticks_ && (machine_.frame & 12)) {  // 0x43db3a
-        const Rect16 r = assets_.tile_rect(caption_);
-        assets_.draw_tile(canvas, caption_, Canvas::kWidth / 2 - r.w / 2, view_.top + view_.height / 2 - 70 - r.h);
-    }
+    draw_signs(canvas);
     canvas.set_area(whole);
     if (demo_) return;
     std::vector<Hud::Row> rows{{&player_}};
+    rows[0].novice = !master_;
+    rows[0].gone = transformation_ > 1;
     if (rider_ && !squad_.empty()) rows[0] = {&player_, squad_.front().ammo, squad_.front().ammo_max, arms_of(squad_.front().actor.def().va)};  // 0x433bd6
     if (!rider_)
         for (const Soldier& s : squad_) {
             const bool heals = s.actor.def().va == kSupplier;
-            rows.push_back({&s.actor, s.ammo >> (heals ? 16 : 0), s.ammo_max >> (heals ? 16 : 0), arms_of(s.actor.def().va), heals});
+            const int arms = arms_of(s.actor.def().va);
+            rows.push_back({&s.actor, s.ammo >> (heals ? 16 : 0), s.ammo_max >> (heals ? 16 : 0), arms, heals, arms && (s.actor.def().traits & kStrong) ? 1 : s.medals});
         }
     hud_.draw(canvas, machine_, rows, weapon_kind(), money_, std::clamp(level()[0] - 'a', 0, 9), goal(), scene_runs());
+}
+
+// 0x43db3a, 0x435ef4
+void Play::draw_signs(Canvas& canvas)
+{
+    const int x = Canvas::kWidth / 2, middle = view_.top + view_.height / 2, y = middle - 64;
+    if (dead_ticks_) {
+        draw_tile_text(canvas, assets_, "GAME OVER", kLargeFont, x, middle, Align::Centre);
+    } else if (caption_.ticks) {
+        const auto put = [&](uint32_t tile, int top) { assets_.draw_tile(canvas, tile, x - assets_.tile_rect(tile).w / 2, top); };
+        if (caption_.lower) put(caption_.lower, y);
+        if (!(machine_.frame & 12)) {
+        } else if (caption_.upper) {
+            put(caption_.upper, y - 6 - assets_.tile_rect(caption_.upper).h);
+        } else {
+            draw_tile_text(canvas, assets_, caption_.text, caption_.font, x, y - 6 - tile_text_height(assets_, caption_.font), Align::Centre);
+        }
+    }
+    hud_.draw_banner(canvas, machine_, banner_);
+    draw_ending(canvas);
 }
 
 // 0x433190: with somebody inside it hops or rattles. `place`: in its list.

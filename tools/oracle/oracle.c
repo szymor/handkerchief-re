@@ -173,6 +173,7 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
         ((void(__attribute__((thiscall)) *)(void*, int))0x441d67)((void*)((const int*)world[0x3c / 4])[0x70 / 4], 2);
     int paid, money;
     if (player && getenv("HDK_MONEY") && sscanf(getenv("HDK_MONEY"), "%d %d", &paid, &money) == 2 && paid == tick) player[0x118 / 4] = money;
+    if (player && getenv("HDK_MASTER") && atoi(getenv("HDK_MASTER")) == tick) player[0x134 / 4] = 0;  // no longer without the Master item
     int beat[2] = {-1, -1};
     if (getenv("HDK_BEAT")) sscanf(getenv("HDK_BEAT"), "%d %d", &beat[0], &beat[1]);
     if (tick == beat[0] || tick == beat[1]) {

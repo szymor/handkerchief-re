@@ -234,7 +234,9 @@ Order (`0x424af8`, `0x42309e`): sky, `VISTA`, `STAGE`, `GIMK`, `EXIT`,
 
 - Sky number is entry `time * 2 + weather` of {0,1,2,2,3,3,4,4}. World J always
   uses time 3, which gives sky 4 with its separate moon (`0x42610a`).
-- The sky moves down at an eighth of the camera's speed, and sideways with the
+- The sky moves down at an eighth of the camera's speed, but never past the picture's lower
+  edge. Loading it stores its size in rectangle 0 (`0x412188`), and only sky 0 is 480 lines
+  high. The other four are 320, so they stay in place. Sideways it goes with the
   wind. A step (`0x4479b7`) is up to half a pixel at wind 1 and one pixel at
   wind 2. It runs **twice** per frame: in the world update (`0x424c01`) and again
   while drawing (`0x447929`), so wind 1 gives one pixel per frame.
@@ -567,8 +569,9 @@ to run with only the recorded keys and random position:
 - Farce scenes take random numbers every tick, before the enemies. Where they are not
   ported yet the random position differs from the original's.
 
-Medals (`Medal0`, `Medal1`, kind 6) do nothing but vanish with a sound: no character's
-item handler knows that kind.
+Medals (`Medal0`, `Medal1`, kind 6) are for the followers (`0x43aee7`). An ordinary one takes up
+to five. Each is worth 10 more in the Trade In and 16 more shots, and the fifth makes a
+stronger soldier of it (`0x43b2fd`, `0x43b793`), who keeps health and ammunition.
 
 ### Vending machines (`CVending`)
 - A definition (list `0x487160`) is {type, price, item, picture, lit picture, label}. Its
@@ -713,7 +716,6 @@ captured picture.
 - Once destroyed it falls to pieces for 64 ticks, leaves bags and an item, and sets its switch.
 - Billboards (`0x4422b3`, definitions `0x485fc8`): when the last one that counts is gone, all
   switches named `skey...` become 2 (`0x441d67`). Another kind sets `nurse`.
-- The money box (`CMapKey` type 4, `0x447613`) is only in `J0_A` and only counts shots of money.
 
 ### Small soldiers (`CChibi`)
 - A colour for each world (`0x47ea30`, `0x489978`), no weapon. They explode when they touch the
@@ -752,6 +754,11 @@ last billboard of a level.
   used (`0x4250dc`, `0x42a226`): the `GIMK` tree first, then `EXIT`. Flag 0x10000 needs
   the switch key (a door), 0x100000 is not for enemies, 0x200000 only for enemies,
   0x20000 and 0x40000 need a direction.
+- `CExitFlg` is an exit that is there only while its condition holds (`0x42ad1e`): most lead on
+  after a boss (`clear`) or the last billboard (`skey`). One with a picture makes sound 0x32
+  when it opens or closes (`0x42ace6`).
+- All 77 single-player levels can be reached from `a0`. The other 21 are the network levels
+  `N0_...` and the title's `t0`.
 - An exit (`0x42a917`) names a level relative to the current one (`0x426457`): `?`
   keeps a letter, `+` and `-` take the next or previous one, `_` skips to the next
   underscore, nothing means the same level. `kind` bit 0 keeps the sideways and bit 1
@@ -816,6 +823,54 @@ the 14 no boss appears, because the billboards still stand. Left are:
 Not compared with the original: the look of the screen flash, the panel's screen and the second
 flash.
 
+### The course of the game
+- The outer loop (`0x451399`): logos, title, game, logos, with a black second between them. The
+  demo returns to the logos after two seconds.
+- For each world the game keeps how far the player came (+0x7b: 4 once the boss is beaten, 5 when
+  everything is done) and whether the Trade In was shown (+0x70). A new part of a world is
+  announced for 75 ticks with a jingle (`0x45525d`). Part 1 has music 0x65; boss music is 0x62.
+- Entering a new world shows the Trade In first (`0x4570b6`): the results of the whole game so far
+  under the emblem of the world that is **left**, and the followers, who are sold one by one. That
+  money does not count as earned. Afterwards the save menu opens.
+- Statistics are thirteen counters, among them ticks, saves, shots and hits.
+- In worlds A to D and in J the player loses Master again on arrival, unless switch `nurse` is set.
+  Field +0x134 of the player is 1 **without** it.
+
+### Saving
+- The original's menus are Windows dialogs (`0x452200`, dialog 1500): ten places with rename and
+  delete. A new name is `Data 1 [12/24/2026 Thu 10:05:33]`.
+- F2 saves anywhere, but only with followers (string 0x88), and all of them are lost (0x9c), each
+  counted as a loss. A save box, or the end of a Trade In, saves with them.
+- F4 asks whether to stop the game (0x76).
+- The port has the same rules with its own windows, which need only a direction pad and two
+  buttons. The world stands still meanwhile.
+- The port's files (`save1.sav` to `save10.sav` in `~/.local/share/handkerchief`) are not the
+  original's format. They hold a version, a checksum and the whole running game
+  (`src/game/snapshot.cpp`), but nothing from the original's files.
+
+**Check:** 392 games, four in each of the 98 levels, were saved in the middle of random play and
+loaded into a second game. Both went on for 60 ticks with the same keys and stayed the same in
+state and picture. A cut-off or damaged file is refused with a message.
+
+### World J and the ending
+- In world J the player has no weapon. With Master he throws money instead (`0x43adf1`, weapon
+  `0x482688`), 1000 for each throw while there is any (`0x43a9bb`).
+- The money box (`CMapKey` type 4, `0x447613`) in `J0_A` has a slot of 40 by 4 pixels. A shot of
+  money that hits it counts 1000 and lights the lamps. While the player stands no more than
+  32 pixels below it, the camera goes to the box by at most 8 pixels per tick (`0x411d9d`).
+- When the last money is thrown and the box has some (`0x446f48`), the player cannot move, turns
+  into a butterfly after 75 ticks, and after 125 more the game is won. With 10000 or more in the box the lamps
+  stay lit and butterflies rise from it.
+- Then (`0x454908`) 250 ticks of "Handkerchief.", the names at one pixel per tick (tables
+  `0x472320` and `0x4723e0`), and "THE END" until a button is pressed.
+
+**Check:** two recordings (999 and 1299 ticks, rich and poor) agree in the player, camera, shots
+and both random numbers in every tick. Screenshots of the original's ending and of a
+Trade In differ from the port only by the mouse pointer.
+
+Not compared with the original: the numbers in the Trade In when followers are sold, and what
+happens when the last billboard of a level falls.
+
 ### HUD
 - Built at `0x454261`. The bar above is sheet 10 tile 5; the panel is tiles 1, 2 and 4
   at y 352. Rows for the player and five followers start at 48,358, 20 pixels apart.
@@ -841,6 +896,7 @@ flash.
 - Most class fields
 - Purpose of a few numeric fields in `CCastMK` and `CTrap`
 - Live actor records in save files
+- Key configuration (dialog 1492) is not ported
 - Which run-time objects sit in each layer between `ITEM` and `FRONT`
 - Meaning of most command-line switches (parser at `0x4516ae`)
 

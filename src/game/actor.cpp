@@ -505,12 +505,15 @@ bool Actor::throw_bomb(int dx)
 {
     const Weapon* w = grenades();
     const bool charged = status & (kThrowReady | kThrowHeld);
-    if (!w || (charged && !spend_charge(false))) return throw_ticks = 0, false;
+    const bool poor = !charged && bomb_price && bomb_rounds && !*bomb_rounds;
+    if (!w || poor || (charged && !spend_charge(false))) return throw_ticks = 0, false;
     throw_ticks = uint8_t(throw_ticks ? throw_ticks - 1 : w->cooldown);
     if (throw_ticks != w->fire_at) return true;
     const int many = def_.flags & kManned ? std::min(crew, 12) : 1;
     if (charged)
         spend_charge(true);
+    else if (bomb_price)
+        spend(bomb_rounds, bomb_price);  // 0x43a9bb
     else
         spend(bomb_rounds, std::max(many / 2, 1));
     thrown_with = w;

@@ -66,6 +66,7 @@ public:
     void update_ground();  // part of update(): ground that a switch removes, brings or moves
     void step_weather();  // part of update(): changes wind and rain as time passes (0x4407a4)
     void set_conditions(const Conditions& c);
+    void end_night() { conditions_.time = 0; }  // the boss of the world is beaten; the sky changes with the next level
 
     int width() const { return int(level_.rock.width) * 4; }
     int height() const { return int(level_.rock.height) * 4; }
@@ -91,7 +92,11 @@ public:
     std::vector<Trap>& traps() { return traps_; }  // in the order they act
     std::vector<Carrier>& carriers() { return carriers_; }  // `order` tells how both mix
     std::vector<Billboard>& billboards() { return billboards_; }
-    bool billboards_gone() const;  // all that count
+    struct Count {
+        int left = 0, all = 0;
+    };
+    Count count_billboards() const;  // those that count, see Billboard::kCounts
+    bool billboards_gone() const { return !count_billboards().left; }
     bool had_billboards() const { return std::any_of(billboards_.begin(), billboards_.end(), [](const Billboard& b) { return b.flags & Billboard::kCounts; }); }
     // The trap, carrier or billboard a shot there hits (0x4493fe, 0x412d29).
     const Object* target_at(const Rect& r, bool* vending = nullptr);  // `vending`: a machine stood in the way
@@ -116,7 +121,9 @@ public:
         bool hidden = false;     // by its switch
     };
     std::optional<Sign> sign(const Object& o);
-    std::map<const Object*, int>& busy() { return busy_; }  // +0x64: ticks until a save box opens; not 0: used
+    bool open(const Object& exit) const;  // a CExitFlg
+    std::vector<const Object*> turned_doors();  // that opened or closed since the last call
+    std::map<const Object*, int, LevelOrder>& busy() { return busy_; }  // +0x64: ticks until a save box opens; not 0: used
     // A machine that sells things (0x487160 list).
     struct Vending {
         enum Kind { Goods = 0, Lottery = 1, Switch = 2, Glucose = 3 };
@@ -133,7 +140,7 @@ public:
         int shown = 0;    // +0x5c: the label shows for the first 99 ticks
         bool near = false;  // the player stands there
     };
-    std::map<const Object*, Sale>& sales() { return sales_; }  // of all machines in the level
+    std::map<const Object*, Sale, LevelOrder>& sales() { return sales_; }  // of all machines in the level
     void take(const Object& item) { taken_.insert(&item); }
     uint32_t item_definition(const Object& item);  // 0 if unknown
     Rock& rock() { return rock_; }
@@ -146,6 +153,7 @@ public:
     const std::vector<std::string>& problems() const { return problems_; }
 
 private:
+    friend struct Snapshot;
     struct View {
         Canvas& canvas;
         int x, y;
@@ -188,9 +196,9 @@ private:
     Conditions conditions_;
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;
-    std::set<const Object*> taken_;
-    std::map<const Object*, Sale> sales_;
-    std::map<const Object*, int> busy_;
+    std::set<const Object*, LevelOrder> taken_;
+    std::map<const Object*, Sale, LevelOrder> sales_;
+    std::map<const Object*, int, LevelOrder> busy_;
     Switches switches_;
     std::vector<std::pair<const Object*, bool>> ground_;  // CEarthRock, and whether it is there
     std::vector<std::pair<const Object*, int>> lifts_;    // CEarthFluct, and where it was put into the grid
@@ -199,6 +207,8 @@ private:
     std::vector<Carrier> carriers_;
     std::vector<Billboard> billboards_;
     bool lift_shook_ = false;
+    std::map<const Object*, bool, LevelOrder> doors_;  // CExitFlg with a picture; whether it was open
+    int sky_ = 0;           // the picture that was loaded
     int weather_left_ = 7;  // +0xa8: levels to enter until the weather changes
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;

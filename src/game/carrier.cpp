@@ -151,6 +151,7 @@ bool Play::strike_carrier(Carrier& c, const Shot& s)  // 0x44bfdb
         c.struck = s.vx > 0 ? 2 : 1;
         if (c.health <= 0) {
             c.health = 0;
+            count(Progress::Wrecks);
             here_->scene.block(c, false);
             here_->scene.switches().operate(c.object->text.at("switch"), int8_t(c.object->num.at("value")));
             if (c.is(Carrier::kQuakes)) shake(c.is(Carrier::kQuakesLong) ? 0x40 : 0x20, Quaking);
@@ -168,12 +169,11 @@ bool Play::strike_billboard(Billboard& b, const Shot& s)  // 0x4422b3
         hud_.react(Hud::Disturbed);
         b.health = std::max(b.health - s.damage, 0);
         if (!b.health) {
-            Switches& switches = here_->scene.switches();
-            if (b.flags & Billboard::kCounts) {
-                if (here_->scene.billboards_gone()) switches.set_all("skey", 2);  // 0x440f88
-            } else if (b.flags & Billboard::kCallsNurse) {
-                switches.set("nurse", 2);
-            }
+            count(Progress::Wrecks);
+            if (b.flags & Billboard::kCounts)
+                count_billboard();
+            else if (b.flags & Billboard::kCallsNurse)
+                here_->scene.switches().set("nurse", 2);
             shake(25, Quaking);
             const int x = b.object->x, y = b.object->y;
             flash(b.bang, x, y);
@@ -185,6 +185,26 @@ bool Play::strike_billboard(Billboard& b, const Shot& s)  // 0x4422b3
     }
     end_at_thing(s, 1);
     return true;
+}
+
+void Play::count_billboard()  // 0x44d1ae, 0x440f88
+{
+    constexpr uint32_t kDestroyed = 0x8007, kNumbers = 0x80ac;
+    Switches& switches = here_->scene.switches();
+    const Scene::Count n = here_->scene.count_billboards();
+    const int w = world();
+    const bool shown = level()[1] < '2' && w >= 0 && w < Progress::kWorlds;
+    if (n.left) {
+        if (shown) caption_ = {kDestroyed, 0, std::to_string(n.all - n.left) + "/" + std::to_string(n.all), kNumbers, 100};
+        return;
+    }
+    const bool before = switches.value("skey") == 2;
+    switches.set_all("skey", 2);
+    if (before || w < 0 || w >= Progress::kWorlds) return;
+    int& left = progress_.keys[size_t(w)];
+    left = std::max(left - 1, 0);
+    show_progress(switches, w);
+    if (shown) caption_ = {kDestroyed, Hud::world_sign(w), {}, 0, 100};
 }
 
 // Whatever stands there besides characters: true if the shot ends at it.

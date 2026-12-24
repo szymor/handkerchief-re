@@ -48,8 +48,7 @@ std::vector<Farce> Play::load_farces(const Level& level) const
 void Play::start_stage()
 {
     play_music(kStageMusic);
-    caption_ = kGo;
-    caption_ticks_ = 100;
+    caption_ = {0, kGo, {}, 0, 100};
 }
 
 void Play::update_farce(Farce& f)  // 0x4444fb
@@ -145,6 +144,7 @@ void Play::update_debris()
 void Play::end_at_thing(const Shot& s, int list)  // 0x4288e7
 {
     const Weapon& w = *s.weapon;
+    count_hit(w, list, Actor::kStopped);
     if (!s.touched) sound_at(w.hit_sound[1], s.body.x, s.body.y, 0, any_pitch());
     burst(s, list, s.body.x, s.body.y);
     if (!s.explodes() || !(w.flags & 0x10)) flash(w.armour_effect[s.vx >= 0], s.body.x, s.body.y);
@@ -168,7 +168,10 @@ bool Play::strike_farce(Farce& f, Shot& s, int list)
         f.health = std::max(f.health - s.damage, 0);
         f.struck = s.vx > 0 ? 2 : 1;
         if (f.flags & kSeenOnHud) hud_.react(Hud::Disturbed);
-        if (!f.health) destroy(f);
+        if (!f.health) {
+            if (list) count(Progress::Wrecks);
+            destroy(f);
+        }
     }
     end_at_thing(s, list);
     return true;

@@ -46,6 +46,7 @@ public:
     int hold = 0;                // +0x20, Area only: ticks without approaching; also Escape
 
 private:
+    friend struct Snapshot;
     struct Sight {
         int from = 0, to = 0;    // the allowed stretch
         const Actor* target = nullptr;

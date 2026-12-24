@@ -66,6 +66,7 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
     if ((a.status & 0x400) && is_runner(a.def().va)) look = a.def().status_tile + 1;  // 0x4371ce
     if ((a.status & 0x400) && a.def().va == 0x47f5f0) look = 0x1000800e;  // 0x438d2c
     if ((a.status & 0x400) && a.def().va == 0x47fe28) look = 0x10008010;  // 0x43205c
+    if (row.novice && (a.status & 0x400)) look = 0x18008201;  // 0x43abe6
     int color = kHealthy;
     if (!a.health)
         face = look = kDead;
@@ -79,7 +80,14 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
         const Rect16 r = assets_.tile_rect(id);
         assets_.draw_tile(canvas, id, x + at_x - (centred ? r.w / 2 : 0), y + at_y - (above ? r.h : 0));
     };
+    if (row.gone) return tile(face, 0x80, 0x12, false, false);
     if (row.heals) tile(0x8006, 0x40, 7, true, false);  // 0x43192c
+    if (row.medals) {  // 0x43aeb9; the stronger ones have a single one of another kind (0x43c90b)
+        const bool strong = a.def().traits & 0x20000;
+        const uint32_t medal = strong ? 0x8005 : 0x8004;
+        const int step = assets_.tile_rect(medal).w + 4, n = strong ? 1 : row.medals;
+        for (int i = 0; i < n; ++i) tile(medal, 0x40 - (step * n - 4) / 2 + i * step, 7, false, false);
+    }
     if (place == 1 && row.ammo && !row.heals) tile(kPointer, 12, 0, false, false);  // lends its weapon
     if (place)
         tile(face, 0x40, -4, true, false);
@@ -151,13 +159,28 @@ void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int wor
     }
 }
 
-void Hud::draw_announcement(Canvas& canvas, const Machine& machine, int world, int part) const
+uint32_t Hud::emblem(int world) { return kAbove[world]; }
+uint32_t Hud::world_sign(int world) { return kMiddle[world]; }
+uint32_t Hud::place_sign(int world) { return kBelow[world]; }
+
+Hud::Banner Hud::announcement(int world, int part)  // 0x45525d
 {
-    const int x = Canvas::kWidth / 2, y = 160;
-    const auto centred = [&](uint32_t tile, int top) { assets_.draw_tile(canvas, tile, x - assets_.tile_rect(tile).w / 2, top); };
-    centred(kAbove[world], y - 8 - assets_.tile_rect(kAbove[world]).h);
-    if (part == 0 || (machine.frame & 8)) centred(part == 2 ? kNightText : kMiddle[world], y);
-    centred(kBelow[world], y + 24);
+    return {kAbove[world], part == 2 ? kNightText : kMiddle[world], kBelow[world], part != 0, 50, 0};
+}
+
+Hud::Banner Hud::cleared() { return {0x8104, 0x8112, 0x810a, false, 75, 0}; }
+Hud::Banner Hud::beaten(int world) { return {0, 0x8111, kBelow[world], true, 125, -48}; }  // 0x4554e2
+
+void Hud::draw_banner(Canvas& canvas, const Machine& machine, const Banner& b) const  // 0x435ef4
+{
+    if (!b.ticks) return;
+    const int x = Canvas::kWidth / 2, y = 160 + b.dy;
+    const auto centred = [&](uint32_t tile, int top) {
+        if (tile) assets_.draw_tile(canvas, tile, x - assets_.tile_rect(tile).w / 2, top);
+    };
+    centred(b.above, y - 8 - assets_.tile_rect(b.above).h);
+    if (!b.blinks || (machine.frame & 8)) centred(b.middle, y);
+    centred(b.below, y + 24);
 }
 
 }  // namespace hdk

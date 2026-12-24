@@ -25,13 +25,25 @@ public:
         int ammo = 0, ammo_max = 0;
         int arms = 0;  // the kind of weapon, from 1
         bool heals = false;  // `ammo` is what a supplier has left
+        int medals = 0;
+        bool novice = false;  // the player without a Master
+        bool gone = false;    // the player has turned into a butterfly
     };
     // What the screen says there is to do: an enemy to beat, nothing, or nothing any more.
     enum class Goal { Fight, None, Done };
     void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, Goal goal, bool off = false);  // `off`: during a scene
 
-    // What 0x45525d and 0x435ef4 show before a level starts.
-    void draw_announcement(Canvas& canvas, const Machine& machine, int world, int part) const;
+    // Three signs one above the other, for a while (0x435e7d).
+    struct Banner {
+        uint32_t above = 0, middle = 0, below = 0;
+        bool blinks = false;  // the middle one
+        int ticks = 0, dy = 0;
+    };
+    void draw_banner(Canvas& canvas, const Machine& machine, const Banner& banner) const;
+    static Banner announcement(int world, int part);
+    static Banner beaten(int world);
+    static Banner cleared();
+    static uint32_t emblem(int world), world_sign(int world), place_sign(int world);  // above, middle, below
 
 private:
     struct Bar {  // blinks for a while where it just grew

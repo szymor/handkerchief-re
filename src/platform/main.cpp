@@ -20,16 +20,19 @@ const char* kUsage =
     "  --fullscreen      start in full screen (F11 or Alt+Enter switches)\n"
     "  --scale MODE      integer (default) or fit (F10 switches)\n"
     "  --no-sound\n"
+    "  --saves DIR       keep saved games in DIR instead of ~/.local/share/handkerchief;\n"
+    "                    without it a headless run keeps them only in memory\n"
     "  --record FILE     write the player's input to FILE\n"
     "  --replay FILE     play recorded input\n"
     "  --headless        no window or sound; print checksums at the end\n"
     "  --ticks N         stop after N ticks (25 per second)\n"
     "  --trace N         headless: also print checksums every N ticks\n"
     "  --shot FILE       headless: save the last picture as BMP\n"
-    "  --wav FILE        headless: save the sound as WAV\n";
+    "  --wav FILE        headless: save the sound as WAV\n"
+    "Keys besides the game's own: F1 pause, F2 save, F4 stop the game, Escape back.\n";
 
 struct Args {
-    std::filesystem::path data, record, replay, shot, wav;
+    std::filesystem::path data, saves, record, replay, shot, wav;
     bool headless = false;
     Platform::Options platform;
     std::optional<uint64_t> ticks;
@@ -54,16 +57,22 @@ bool has_game(const std::filesystem::path& dir)
     }
 }
 
+std::filesystem::path data_home()
+{
+    const char* share = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+    if (share && *share) return std::filesystem::path(share) / "handkerchief";
+    if (home && *home) return std::filesystem::path(home) / ".local/share/handkerchief";
+    return {};
+}
+
 std::filesystem::path find_game()
 {
     std::vector<std::filesystem::path> places;
     const char* own = std::getenv("HDK_DATA");
-    const char* share = std::getenv("XDG_DATA_HOME");
-    const char* home = std::getenv("HOME");
     if (own) places.push_back(own);
     places.insert(places.end(), {".", "HDKWIN", "Handkerchief FULL/HDKWIN"});
-    if (share && *share) places.push_back(std::filesystem::path(share) / "handkerchief");
-    else if (home) places.push_back(std::filesystem::path(home) / ".local/share/handkerchief");
+    if (const auto dir = data_home(); !dir.empty()) places.push_back(dir);
     for (const auto& p : places)
         if (has_game(p)) return p;
     throw FormatError("the original game was not found; give its folder as the first argument");
@@ -81,6 +90,7 @@ Args parse(int argc, char** argv)
         if (o == "--fullscreen") a.platform.fullscreen = true;
         else if (o == "--no-sound") a.platform.sound = false;
         else if (o == "--headless") a.headless = true;
+        else if (o == "--saves") a.saves = value();
         else if (o == "--record") a.record = value();
         else if (o == "--replay") a.replay = value();
         else if (o == "--shot") a.shot = value();
@@ -102,6 +112,7 @@ Args parse(int argc, char** argv)
         throw FormatError("--shot, --wav and --trace need --headless");
     if (!a.record.empty() && !a.replay.empty()) throw FormatError("--record and --replay exclude each other");
     if (a.data.empty()) a.data = find_game();
+    if (a.saves.empty() && !a.headless) a.saves = data_home();
     return a;
 }
 
@@ -135,7 +146,7 @@ void save_sound(const std::vector<int16_t>& samples, const std::filesystem::path
 
 int run_headless(const Args& args)
 {
-    Game game(args.data);
+    Game game(args.data, args.saves);
     const auto replay = args.replay.empty() ? std::vector<uint32_t>{} : load_replay(args.replay);
     const uint64_t ticks = args.ticks.value_or(replay.size());
     Mixer mixer(args.data, sound_list(game.exe()));
@@ -166,7 +177,7 @@ int run_headless(const Args& args)
 
 int run_window(const Args& args)
 {
-    Game game(args.data);
+    Game game(args.data, args.saves);
     const auto replay = args.replay.empty() ? std::vector<uint32_t>{} : load_replay(args.replay);
     std::optional<InputRecorder> recorder;
     if (!args.record.empty()) recorder.emplace(args.record);

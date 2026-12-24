@@ -16,6 +16,7 @@ public:
     void draw(Canvas& canvas, const Assets& assets, const Rock& rock, int x, int y) const;  // 0x41334f
 
 private:
+    friend struct Snapshot;
     void scatter(Machine& machine);  // 0x421d01
 
     std::array<uint32_t, 3> looks_;  // straight down, to the left, to the right

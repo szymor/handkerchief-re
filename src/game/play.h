@@ -13,10 +13,12 @@
 #include "game/farce.h"
 #include "game/hud.h"
 #include "game/item.h"
+#include "game/progress.h"
 #include "game/rain.h"
 #include "game/scene.h"
 #include "game/shot.h"
 #include "game/sound.h"
+#include "game/trade.h"
 
 namespace hdk {
 
@@ -29,9 +31,10 @@ public:
     void silence();  // stops the long sounds of everyone in the level
     const Actor& player() const { return player_; }
     // The game ends some time after the player's death, sooner with a button.
-    bool over(bool button) const { return dead_ticks_ > (button ? 25 : 250); }
+    // Or once everybody's name was shown, with a button.
+    bool over(bool button) const { return dead_ticks_ > (button ? 25 : 250) || (ending_ == Copyright && button); }
     int money() const { return money_; }
-    // The player has paid at a save box, and it opens now.
+    // The player has paid at a save box or sold the followers, and may save now.
     bool take_save_request() { return std::exchange(wants_to_save_, false); }
     const std::string& level() const { return here_->scene.level().name; }
     const Conditions& conditions() const { return here_->scene.conditions(); }
@@ -39,11 +42,18 @@ public:
     int enemy_state() const;  // for checksums
     size_t enemies() const { return here_->enemies.size(); }
     size_t followers() const { return squad_.size(); }
+    bool trades() const { return bool(trade_); }
+    void count_save(bool alone);  // before the game is saved; `alone`: the followers are left behind
+    void fade_in() { fade_ = 0x100; }  // from black
+    void hold(uint32_t buttons) { held_ = buttons; }  // pressed outside the game; no action begins with them
     size_t shots() const { return shots_[0].size() + shots_[1].size(); }
     int camera_x() const { return camera_x_; }  // the level position at the top left of the picture
     int camera_y() const { return camera_y_; }
 
 private:
+    friend struct Snapshot;
+    friend class SaveWriter;
+    friend class SaveReader;
     // What a mark in the level knows about those it has placed (CCastMK +0x84). All
     // that is kept of the living when the player leaves: the mark places them anew.
     struct Mark {
@@ -72,6 +82,7 @@ private:
         bool sent = false;      // a small soldier: goes off alone now (+0x118)
         const Object* key_hole = nullptr;  // where a key man goes
         Mark* mark = nullptr;   // of an enemy that leads others or is alone
+        int medals = 0;         // +0x124: a follower with five becomes a stronger one
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -84,6 +95,7 @@ private:
         int follows = -1;     // id of a character (CFlashPos)
         bool behind = false;  // the characters
         bool bubble = false;  // rises to the surface (CFlBubble)
+        bool butterfly = false;  // 0x44c244
         std::string text = {};  // a speech balloon (CSpBalSMOKE 0x447c2b)
         uint32_t tiles = 0;   // its picture
         int columns = 0, rows = 0;
@@ -95,11 +107,12 @@ private:
         Soldiers enemies;
         Soldiers waiting;              // turned, but not yet in the player's squad
         std::list<Actor> bodies[2];    // the enemies', the player's; newest first
-        std::map<const Object*, Mark> marks;
+        std::map<const Object*, Mark, LevelOrder> marks;
         std::list<Actor> vehicles;        // empty ones, newest first
         std::list<Actor> wrecks;          // newest first
         std::list<Actor> props;           // scenery that falls and rests on the ground
         std::vector<Farce> farces;  // one of them at most has a script
+        const Object* money_box = nullptr;  // CMapKey of kind 4, in J0_A
         void bury(Actor&& who, int side);
         void lay_down(Actor&& who, int side);  // 0x4254d2: `who` may still have to die
     };
@@ -122,6 +135,15 @@ private:
     void finish_tick(Actor& a, const Rect& stood, int row);
     void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
+    void show_progress(Switches& switches, int world) const;  // 0x44d16b
+    void count_billboard();
+    void beat_world();
+    void count(Progress::Count what, int by = 1) { progress_.counts[size_t(what)] += by; }
+    void count_hit(const Weapon& w, int list, uint32_t effect);
+    void promote(Soldier& s);
+    void draw_signs(Canvas& canvas);
+    void start_trade();
+    void step_trade(Canvas& canvas, bool button);
     void play_music(int id);
     std::vector<Farce> load_farces(const Level& level) const;
     void start_stage();
@@ -235,7 +257,15 @@ private:
     void use_key(const Object& o, const Scene::Sign& s);
     void turn_key(const Object& o);
     void pay(int cost, int x, int y, int top);
+    void show_price(int amount, int x, int top);
     void update_boxes();
+    bool strike_money_box(const Shot& s);
+    void update_money_box();
+    void transform(int state);
+    void butterfly(int x, int y);
+    void end_game();
+    void draw_ending(Canvas& canvas);
+    bool draw_credits(Canvas& canvas, uint32_t table, int& y) const;
     void leave_tail(const Shot& s);
     void bounce(const Shot& s);
     void smoke_out(const Shot& s);
@@ -301,17 +331,30 @@ private:
     int dead_ticks_ = 0;
     uint32_t held_ = 0;
     int camera_x_ = 0, camera_y_ = 0;
+    std::optional<std::pair<int, int>> glide_to_;  // the camera goes there slowly
     std::optional<std::pair<int, int>> look_at_;  // the camera shows this place in this tick
     int shake_ticks_ = 0, shake_x_ = 0, shake_y_ = 0;
     Shaking shake_ = Quaking;
     uint32_t shake_handle_ = 0;
-    uint32_t caption_ = 0;  // a sign in the middle of the picture
-    int caption_ticks_ = 0;
+    // Signs in the middle of the picture; the upper one blinks. It can be a text.
+    struct Caption {
+        uint32_t lower = 0, upper = 0;
+        std::string text = {};
+        uint32_t font = 0;
+        int ticks = 0;
+    } caption_;
     int money_ = 1000;
     int shield_ = 0;       // ticks
     bool master_ = false;  // has the first Master item
-    std::array<int, 10> progress_{};  // by world: parts of the day already announced
-    int pause_ = 0, banner_ = 0;      // ticks before the level starts, and of its announcement
+    int transformation_ = 0;  // +0x138, at the money box: 1 cannot move, 2 is a butterfly
+    int box_ticks_ = 0;       // +0x64: until the money box is done with the player; -1: it is
+    int box_money_ = 0;       // +0x68: what it was given
+    enum Ending : int { None, Waiting, Credits, Copyright } ending_ = None;  // +0xa4, +0xa8
+    int ending_ticks_ = 0;    // +0xac
+    Progress progress_;
+    int pause_ = 0;                   // ticks before the level starts
+    Hud::Banner banner_;              // its announcement
+    std::optional<Trade> trade_;      // the screen that comes before it
     int jingle_ = -1, music_ = -1;    // sounds waiting for the above
     uint32_t music_handle_ = 0;
     int music_id_ = -1;

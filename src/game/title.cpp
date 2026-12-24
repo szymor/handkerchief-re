@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "game/panel.h"
 #include "game/text.h"
 
 namespace hdk {
@@ -97,26 +98,8 @@ int Menu::update(const MenuInput& input, SoundQueue& sounds)
 void Menu::draw(Canvas& canvas, const Assets& assets, const Machine& machine)
 {
     constexpr int kX = 220, kY = 342, kW = 200, kH = 104, kBorder = 16;
-    // Frame: 16x16 corners, joined by strips that repeat every 32 pixels.
-    const Rect16 at = assets.tile_rect(kFrameTile);
-    const auto part = [&](int sx, int sy, int w, int h, int x, int y) {
-        canvas.blit(assets.sheets[0], {int16_t(at.x + sx), int16_t(at.y + sy), int16_t(w), int16_t(h)}, x, y, true);
-    };
     const int right = kX + kW - kBorder, bottom = kY + kH - kBorder;
-    part(0, 0, 16, 16, kX, kY);
-    part(48, 0, 16, 16, right, kY);
-    part(48, 48, 16, 16, right, bottom);
-    part(0, 48, 16, 16, kX, bottom);
-    for (int x = kX + kBorder; x < right; x += 32) {
-        const int w = std::min(32, right - x);
-        part(16, 0, w, 16, x, kY);
-        part(16, 48, w, 16, x, bottom);
-    }
-    for (int y = kY + kBorder; y < bottom; y += 32) {
-        const int h = std::min(32, bottom - y);
-        part(0, 16, 16, h, kX, y);
-        part(48, 16, 16, h, right, y);
-    }
+    draw_frame(canvas, assets, kFrameTile, kX, kY, kW, kH, kNoFill);
 
     // The entries are clipped to the inside of the frame.
     const Canvas::Area before = canvas.area();
@@ -181,10 +164,11 @@ Title::Result Title::step(Canvas& canvas, const MenuInput& input, SoundQueue& so
         fade_ = -1;
     } else if (fade_ >= 0) {
         chosen_ = menu_.update(input, sounds);
-        // Continue and Network open their own screens first. Until those exist
-        // they act as if the player had backed out.
-        if (chosen_ == 1 || chosen_ == 2) chosen_ = -1;
+        const bool asks = chosen_ == Continue - NewGame;
+        // The original opens a screen for Network. Here it acts as if the player had backed out.
+        if (asks || chosen_ == Network - NewGame) chosen_ = -1;
         menu_.draw(canvas, assets_, machine_);
+        if (asks) return AskLoad;
     }
     return Running;
 }

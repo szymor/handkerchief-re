@@ -123,13 +123,15 @@ fights. Everything else in the other levels came with milestone 5.
 - [x] Remaining special enemies (`CStepLR`, `CCntner1`) and the bosses
 - [x] Remaining scenes, key holes, lamps, save boxes (their menu is part of the next line)
   and shops (the vending machines)
-- [ ] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`)
+- [x] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`).
+  Choosing one's own keys belongs to milestone 6
 - [ ] Reading the original's save files
 
 **Done when** the game can be finished from New Game to the ending.
 
 ### 6. Finish and release
 - [ ] Full playthroughs on keyboard and on gamepad
+- [ ] A screen to choose keys and buttons
 - [ ] Clear message when game data is missing or is a different version
 - [ ] Packaging without game data, plus build and install instructions
 - [ ] Optional improvements, off by default

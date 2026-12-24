@@ -1,5 +1,7 @@
 #include "game/game.h"
 
+#include "game/snapshot.h"
+
 namespace hdk {
 
 namespace {
@@ -14,9 +16,12 @@ public:
     uint64_t value = 0xcbf29ce484222325u;
 };
 
+// Texts in HDKWIN.exe.
+constexpr uint32_t kStopText = 0x76, kDeleteText = 0x78, kNobodyText = 0x88, kAloneText = 0x9c;
+
 }  // namespace
 
-Game::Game(const std::filesystem::path& game_dir) : assets_(game_dir), machine_(assets_.exe) { start_logos(); }
+Game::Game(const std::filesystem::path& game_dir, const std::filesystem::path& saves) : assets_(game_dir), machine_(assets_.exe), store_(saves) { start_logos(); }
 
 void Game::show_black() { canvas_.fill(0, 0, Canvas::kWidth, Canvas::kHeight, 0); }
 
@@ -32,6 +37,87 @@ void Game::start_title()
 }
 
 void Game::start_play() { play_ = std::make_unique<Play>(assets_, machine_, sounds_, "a0"); }
+
+void Game::start_loaded()
+{
+    try {
+        play_ = Snapshot::load(std::exchange(loaded_, {}), assets_, machine_, sounds_);
+        play_->fade_in();
+        play_->hold(last_buttons_);
+    } catch (const std::exception& e) {
+        sounds_.stop_all();
+        start_title();
+        ask(e.what(), false);
+    }
+}
+
+void Game::open_menu(bool saves, bool alone)
+{
+    leaves_followers_ = alone;
+    behind_ = canvas_;
+    menu_.emplace(saves, slot_, alone ? assets_.exe.resource_string(kAloneText) : "", assets_.exe.resource_string(kDeleteText));
+}
+
+void Game::ask(const std::string& text, bool asks)
+{
+    if (!window_open()) behind_ = canvas_;
+    question_.emplace(text, asks);
+}
+
+void Game::step_window(uint32_t buttons)
+{
+    if (question_) {
+        const Question::Answer a = question_->step(input_, sounds_);
+        if (a != Question::Open) question_.reset();
+        if (std::exchange(asks_to_stop_, asks_to_stop_ && a == Question::Open) && a == Question::Yes) return stop_play();
+    } else {
+        try {
+            const SaveMenu::Result r = menu_->step(input_, store_, sounds_);
+            slot_ = menu_->slot();
+            if (r == SaveMenu::Chosen) {
+                if (play_) {
+                    save_game();
+                } else {
+                    loaded_ = store_.read(slot_);
+                    title_->load();
+                }
+            }
+            if (r != SaveMenu::Open) menu_.reset();
+        } catch (const std::exception& e) {
+            ask(e.what(), false);
+        }
+    }
+    canvas_ = behind_;
+    if (window_open()) {
+        assets_.palette.clear_offsets();
+        if (menu_) menu_->draw(canvas_, assets_, store_);
+        if (question_) question_->draw(canvas_, assets_);
+    } else if (play_) {
+        play_->hold(buttons);
+    }
+}
+
+// If it cannot be written, the game goes on as if the player had not tried.
+void Game::save_game()
+{
+    const Bytes before = Snapshot::save(*play_);
+    play_->count_save(leaves_followers_);
+    try {
+        store_.write(slot_, menu_->name(), Snapshot::save(*play_));
+    } catch (...) {
+        play_ = Snapshot::load(before, assets_, machine_, sounds_);
+        throw;
+    }
+}
+
+void Game::stop_play()
+{
+    menu_.reset();
+    play_.reset();
+    sounds_.stop_all();
+    show_black();
+    wait(1, &Game::start_logos);
+}
 
 // A pause with a black screen (0x451209).
 void Game::wait(int seconds, void (Game::*next)())
@@ -53,6 +139,7 @@ void Game::tick(uint32_t buttons)
         if (--wait_ticks_ == 0) (this->*after_wait_)();
         return;
     }
+    if (window_open()) return step_window(buttons);
     if (logo_) {  // 0x4540c2
         const bool running = logo_->step(canvas_);
         if (running && !input_.confirm) {
@@ -70,13 +157,18 @@ void Game::tick(uint32_t buttons)
         return;
     }
     if (play_) {
-        play_->step(canvas_, buttons);
-        if (play_->over(input_.confirm)) {
-            play_.reset();
-            sounds_.stop_all();
-            wait(2, &Game::start_logos);
+        if (input_.stop) {
+            asks_to_stop_ = true;
+            return ask(assets_.exe.resource_string(kStopText), true);
         }
+        if (input_.save && !play_->trades()) {  // the menu follows by itself then
+            if (play_->followers()) return open_menu(true, true);
+            return ask(assets_.exe.resource_string(kNobodyText), false);
+        }
+        play_->step(canvas_, buttons);
+        if (play_->over(input_.confirm)) return stop_play();
         machine_.present();
+        if (play_->take_save_request()) open_menu(true, false);
         return;
     }
     const Title::Result result = title_->step(canvas_, input_, sounds_);
@@ -84,14 +176,14 @@ void Game::tick(uint32_t buttons)
         machine_.present();
         return;
     }
+    if (result == Title::AskLoad) return open_menu(false, false);
     selected_ = title_->selected();
     title_.reset();
     show_black();
     if (result == Title::Exit) {
         finished_ = true;
     } else {
-        // Only a new game exists so far; the other entries lead back to the logos.
-        wait(result == Title::DemoEnded ? 2 : 1, result == Title::NewGame ? &Game::start_play : &Game::start_logos);
+        wait(result == Title::DemoEnded ? 2 : 1, result == Title::NewGame ? &Game::start_play : result == Title::Continue ? &Game::start_loaded : &Game::start_logos);
     }
 }
 
@@ -106,6 +198,7 @@ uint64_t Game::state_checksum() const
     h.add(uint32_t(input_.ticks_held()));
     h.add(uint32_t(wait_ticks_));
     h.add(uint32_t(selected_ << 8 | finished_));
+    if (window_open()) h.add(uint32_t(slot_ << 2 | (question_ ? 2 : 0) | (menu_ ? 1 : 0)));
     if (logo_) h.add(uint32_t(logo_number_)), h.add(logo_->state());
     if (title_)
         for (uint32_t v : title_->state()) h.add(v);

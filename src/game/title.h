@@ -40,10 +40,12 @@ private:
 
 class Title {
 public:
-    enum Result { Running, DemoEnded, NewGame, Continue, Network, Exit };
+    // AskLoad: the player wants to choose a saved game; time stands still until then.
+    enum Result { Running, DemoEnded, NewGame, Continue, Network, Exit, AskLoad };
     // `selected` is the entry that was chosen last time.
     Title(Assets& assets, Machine& machine, SoundQueue& sounds, int selected);
     Result step(Canvas& canvas, const MenuInput& input, SoundQueue& sounds);
+    void load() { chosen_ = Continue - NewGame; }  // one was chosen
     int selected() const { return menu_.selected(); }
     std::array<uint32_t, 6> state() const;
 

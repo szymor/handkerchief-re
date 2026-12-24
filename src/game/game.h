@@ -1,6 +1,7 @@
 // The whole game behind one call: buttons in; picture, palette and sounds out.
 #pragma once
 #include "game/play.h"
+#include "game/saves.h"
 #include "game/title.h"
 
 namespace hdk {
@@ -9,7 +10,8 @@ class Game {
 public:
     static constexpr int kTicksPerSecond = 25;
 
-    explicit Game(const std::filesystem::path& game_dir);
+    // `saves`: where saved games are kept; empty: only in memory.
+    explicit Game(const std::filesystem::path& game_dir, const std::filesystem::path& saves = {});
 
     void tick(uint32_t buttons);
     bool finished() const { return finished_; }  // the player chose Exit
@@ -29,6 +31,14 @@ private:
     void start_logos() { start_logo(0); }
     void start_title();
     void start_play();
+    void start_loaded();
+    // Windows over the picture, which stands still meanwhile.
+    bool window_open() const { return menu_ || question_; }
+    void step_window(uint32_t buttons);
+    void open_menu(bool saves, bool alone);
+    void ask(const std::string& text, bool asks);
+    void save_game();
+    void stop_play();
 
     Assets assets_;
     Machine machine_;
@@ -38,6 +48,14 @@ private:
     std::unique_ptr<Logo> logo_;
     std::unique_ptr<Title> title_;
     std::unique_ptr<Play> play_;
+    SaveStore store_;
+    std::optional<SaveMenu> menu_;
+    bool leaves_followers_ = false;  // when the game is saved now
+    std::optional<Question> question_;
+    bool asks_to_stop_ = false;
+    Canvas behind_;  // the picture under a window
+    Bytes loaded_;   // starts after the title screen
+    int slot_ = 0;   // last chosen
     int logo_number_ = 0;
     int selected_ = 0;  // last choice in the title menu
     int wait_ticks_ = 0;

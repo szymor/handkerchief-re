@@ -43,11 +43,15 @@ Assets::Assets(const std::filesystem::path& game_dir) : root(game_dir), exe(find
     std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.base.begin());
 }
 
+// Loading a sheet stores its size in rectangle 0 (0x412188).
+static Rect16 whole(const Bitmap& b) { return {0, 0, int16_t(b.width), int16_t(b.height)}; }
+
 void Assets::load_sky(int number)
 {
     char name[32];
     std::snprintf(name, sizeof name, "Bitmap/HdkSKY%02d.bmp", number);
     sky = load_bmp(find_nocase(root, name));
+    sky_rects.at(0) = whole(sky);  // only sky 0 is higher than the game's picture and can move with it
     if (number == 4) return set_colors(sky, 0xe6);
     for (uint8_t& p : sky.pixels) p = uint8_t(0xe6 + p);
     std::copy_n(sky.palette.begin(), std::min<size_t>(16, sky.palette.size()), palette.base.begin() + 0xe6);
@@ -60,9 +64,6 @@ void Assets::set_colors(Bitmap& sheet, size_t first)
     for (uint8_t& p : sheet.pixels) p = uint8_t(p ? first - 1 + p : 0);
     for (size_t i = 1; i < std::min<size_t>(16, sheet.palette.size()); ++i) palette.base[first - 1 + i] = sheet.palette[i];
 }
-
-// Loading a sheet stores its size in rectangle 0 (0x412188).
-static Rect16 whole(const Bitmap& b) { return {0, 0, int16_t(b.width), int16_t(b.height)}; }
 
 void Assets::load_hud()
 {
@@ -158,14 +159,19 @@ void Scene::block(const Carrier& c, bool there)
         rock_.clear(r, kBody);
 }
 
-bool Scene::billboards_gone() const
+Scene::Count Scene::count_billboards() const
 {
     // A billboard for messages counts too, but cannot be shot.
-    const auto has_net = [](const auto& self, const Object& o) -> bool {
-        return o.cls == "CBillNet" || std::any_of(o.children.begin(), o.children.end(), [&](const Object& c) { return self(self, c); });
+    const auto nets = [](const auto& self, const Object& o) -> int {
+        int n = o.cls == "CBillNet";
+        for (const Object& c : o.children) n += self(self, c);
+        return n;
     };
-    return std::none_of(billboards_.begin(), billboards_.end(), [](const Billboard& b) { return (b.flags & Billboard::kCounts) && b.health; }) &&
-           !has_net(has_net, level_.gimk);
+    Count n;
+    n.left = n.all = nets(nets, level_.gimk);
+    for (const Billboard& b : billboards_)
+        if (b.flags & Billboard::kCounts) ++n.all, n.left += b.health != 0;
+    return n;
 }
 
 const Trap* Scene::trap(const Object& o) const { return of(traps_, o); }
@@ -287,7 +293,7 @@ const Object* Scene::usable(const Rect& who, bool switched, bool right)
             const Rect r = t->sight();
             if (r.left < who.right && who.left < r.right && r.top < who.bottom && who.top < r.bottom) t->trigger();
         }
-        if ((o.cls == "CExit" || (o.cls == "CGimkSW" && definition(o, kSwitchDefs)) || o.cls == "CMapKey" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
+        if ((o.cls == "CExit" || (o.cls == "CExitFlg" && open(o)) || (o.cls == "CGimkSW" && definition(o, kSwitchDefs)) || o.cls == "CMapKey" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
         for (const Object& c : o.children)
             if (const Object* found = self(self, c)) return found;
         return nullptr;
@@ -383,7 +389,8 @@ void Scene::set_conditions(const Conditions& c)
     conditions_ = c;
     machine_.wind = c.wind;
     machine_.wind_dir = c.wind_dir;
-    assets_.load_sky(sky_number());
+    sky_ = sky_number();
+    assets_.load_sky(sky_);
 }
 
 // 0x42610a with the world number from 0x4263ec.
@@ -436,6 +443,7 @@ void Scene::prepare(const Object& o)
 {
     look(o);
     if (o.cls == "CPond") definition(o, kPondDefs);
+    if (o.cls == "CExitFlg" && definition(o, kExitDefs)) doors_[&o] = open(o);
     if (o.cls == "CVending" && vending(o)) sales_[&o];
     if (o.cls == "CTrap")
         if (const uint32_t def = definition(o, kTrapDefs)) {
@@ -494,6 +502,16 @@ bool Scene::condition(uint32_t flags, const std::string& name) const
     return failed == invert;
 }
 
+bool Scene::open(const Object& exit) const { return condition(uint32_t(exit.num.at("condition")), exit.text.at("switch")); }  // 0x42b000
+
+std::vector<const Object*> Scene::turned_doors()  // 0x42ace6
+{
+    std::vector<const Object*> out;
+    for (auto& [o, was] : doors_)
+        if (const bool now = open(*o); std::exchange(was, now) != now) out.push_back(o);
+    return out;
+}
+
 Scene::Look Scene::look(const Object& o)
 {
     Look l;
@@ -518,7 +536,7 @@ Scene::Look Scene::look(const Object& o)
         l.frame = &frame_at(kNumberPlates + uint32_t(number) * 0x24);
     } else if (o.cls == "CExitFlg") {  // 0x42afaf
         l.frame = &frame_at(definition(o, kExitDefs));
-        state(condition(uint32_t(o.num.at("condition")), o.text.at("switch")) ? 0x80000000u : kState1);
+        state(open(o) ? 0x80000000u : kState1);
     } else if (o.cls == "CBillboard") {  // 0x4424c9
         const Billboard* b = of(billboards_, o);
         l.frame = &frame_at(b ? b->look() : 0);

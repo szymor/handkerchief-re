@@ -27,6 +27,7 @@ public:
     uint8_t random_index = 0, level_random_index = 0;
 
 private:
+    friend struct Snapshot;
     std::array<int, 64> steps_{};
     std::array<int8_t, 256> random_{};
 };
