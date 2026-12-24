@@ -82,11 +82,11 @@ int arms_of(uint32_t friend_def)
 constexpr uint32_t kTurningBomb = 0x482590, kTurningBombFull = 0x48260c;
 constexpr uint32_t kGhostSoul = 0x4932e0, kArrival = 0x494160, kCharging = 0x492e48, kCharged = 0x492e18, kShield = 0x46ee20;
 constexpr uint32_t kWaitingMark = 0x46edf0, kNameArrow = 0x498e10, kBlinking = 0x50000;
-constexpr uint32_t kBossTruck = 0x483a40, kBossOnFoot = 0x47de90, kEmptyMark = 0x46ee00, kAlarmMark = 0x46ee10, kRainMark = 0x46ee40;
+constexpr uint32_t kBossTruck = 0x483a40, kBossOnFoot = 0x47de90, kEmptyMark = 0x46ee00, kAlarmMark = 0x46ee10, kRainMark = 0x46ee40, kRainOnHead = 0x46ee30;
 constexpr uint32_t kGhostMark = 0x493340, kPausedTile = 0x8019;
 constexpr uint8_t kSpeechColor = 0xd6;
 constexpr uint32_t kUsualFollowers = 0x489928, kPriceByWorld = 0x489950, kPrizes = 0x4871b8, kMedal = 0x47fcc0, kGlucose = 0x47fac8, kServed = 0x4929f0,
-                   kFrostSmoke = 0x492a68, kHeatSmoke = 0x492a40, kPoisonSmoke = 0x492978, kPoisonSmokeInRain = 0x4929a0, kSplash = 0x491c58, kDigits = 0x8000;
+                   kFrostSmoke = 0x492a68, kHeatSmoke = 0x492a40, kPoisonSmoke = 0x492978, kPoisonSmokeInRain = 0x4929a0, kSplash = 0x491c58, kDropSplash = 0x491cd0, kDigits = 0x8000;
 constexpr int kLabelTicks = 100;
 constexpr int kFullCharge = 0x140000, kMostFollowers = 5, kGhostLife = 749, kWait = 125;
 
@@ -146,7 +146,8 @@ static std::string lower(std::string s)
 
 Play::Play(Assets& assets, Machine& machine, SoundQueue& sounds, const std::string& level, bool demo)
     : demo_(demo), view_(demo ? kTitleView : kGameView), assets_(assets), machine_(machine), sounds_(sounds), here_(&load(lower(level))), motions_(assets.exe), armoury_(assets.exe),
-      player_(motions_, kPlayerStart, entrance(here_->scene.level(), "0").x, entrance(here_->scene.level(), "0").y), hud_(assets)
+      player_(motions_, kPlayerStart, entrance(here_->scene.level(), "0").x, entrance(here_->scene.level(), "0").y), hud_(assets),
+      rain_front_(assets.exe, 0x47bbc8), rain_back_(assets.exe, 0x47bbe8)
 {
     machine_.level_random_index = 0;
     player_.turning_bombs[0] = armoury_.get(kTurningBomb);
@@ -218,6 +219,7 @@ void Play::enter(const std::string& level)  // 0x425fc3
 {
     const Scene& from = here_->scene;
     for (Actor& a : here_->wrecks) quiet(a);
+    quiet_pools();
     Place& next = load(level);
     next.scene.continue_from(from);
     here_ = &next;
@@ -230,6 +232,7 @@ void Play::enter(const std::string& level)  // 0x425fc3
     effects_.clear();
     items_.clear();
     debris_.clear();
+    loose_blasts_.clear();
     if (here_->farce) here_->farce->met = false;
     sign_ = nullptr;
     sign_ticks_ = 0;
@@ -297,9 +300,14 @@ void Play::spawn()
         // As many followers as the mark says, or as usual in this world.
         const int count = m.num.at("count") ? m.num.at("count") : int(assets_.exe.u32(kUsualFollowers + 4 * uint32_t(world)));
         const PostControl c(control->second, post_of(m));
+        // 0x445fea: the mark can stand on moving ground.
+        const auto height = flags & 0x20 ? here_->scene.switches().height(m.text.at("name")) : std::nullopt;
+        const int y = height ? *height & ~3 : m.y;
         const auto place = [&](uint32_t def) {
-            Actor a(motions_, def, m.x, m.y);
+            Actor a(motions_, def, m.x, y);
             a.status |= 0x201;
+            a.right = false;  // the footsteps say left, whichever way it then looks (0x41d14e)
+            a.reset_trail();
             a.right = flags & 1;
             a.anim.select(motions_, a.right, false);
             a.anim.left = 1;  // the first picture is only a glimpse
@@ -355,6 +363,12 @@ void Play::muster(Soldier& leader)
     Actor* const last = leader.followers.empty() ? nullptr : &leader.followers.back().actor;
     (leader.rider ? *leader.rider : leader.actor).bearer = last;
     for (Soldier& s : leader.followers) s.actor.bearer = &s.actor == last ? nullptr : last;
+    // Whoever has no bombs gets them from the first follower (message 0x4c, 0x41e67f, 0x42f9dd).
+    Actor& head = leader.rider ? *leader.rider : leader.actor;
+    if (!throws_bombs(head) && head.def().va != kGhost) {
+        const Actor* const first = leader.followers.empty() ? nullptr : &leader.followers.front().actor;
+        head.bombs = first && throws_bombs(*first) ? first->bombs : nullptr;
+    }
     if (leader.rider) man(leader);
 }
 
@@ -960,6 +974,7 @@ const Rock* Play::use()
     }
     if (o->cls == "CMapKey") return nullptr;
     if (o->cls == "CVending") return buy(*o), nullptr;
+    if (o->cls == "CGimkSW") return work(*o), nullptr;
     if (const uint32_t definition = scene.item_definition(*o)) {  // 0x445137
         if (rider_) return nullptr;  // 0x41e7bf: a vehicle cannot pick anything up
         const ItemDef item = load_item(assets_.exe, definition);
@@ -1055,7 +1070,7 @@ void Play::take(const ItemDef& item, int amount)
         break;
     case ItemDef::Master:
         master_ = true;
-        here_->scene.set_switch("nurse", 2);  // calls the ghosts in the first level
+        here_->scene.switches().set("nurse", 2);  // calls the ghosts in the first level
         hud_.react(Hud::Changed);
         sparkle(kMastered, kPlayerId);
         sound_at(0x5b, x, y);
@@ -1104,7 +1119,7 @@ void Play::update_vending()  // 0x44a119
                     sound_at(0x3f, x, machine->y);
                     --sale.sold;
                     sale.lit = 12;
-                    // What it switches is not ported yet (CTrap).
+                    for (const Object& child : machine->children) work(child);
                 }
             } else {
                 puff(kServed, x, top);
@@ -1177,8 +1192,16 @@ void Play::quiet(Actor& a)
         if (*handle) sounds_.stop(std::exchange(*handle, 0));
 }
 
+void Play::quiet_pools()
+{
+    for (Scene::Pool& p : here_->scene.pools())
+        for (uint32_t* handle : {&p.flow, &p.splash})
+            if (*handle) sounds_.stop(std::exchange(*handle, 0));
+}
+
 void Play::silence()
 {
+    quiet_pools();
     if (charge_handle_) sounds_.stop(std::exchange(charge_handle_, 0));
     quiet(player_);
     for (Actor& a : here_->wrecks) quiet(a);
@@ -1350,6 +1373,7 @@ void Play::update_shots(int list)
         enum Strike { Missed, Passed, Ended };
         const auto strike = [&](Actor& target) {  // 0x428526
             if (!target.touches(s.body.rect())) return Missed;
+            s.touches = true;
             const uint32_t effect = target.take_hit(w.damage_kind, s.damage, s.vx > 0, here_->scene.conditions().rain);
             if (effect & Actor::kNoEffect) return Missed;
             for (Soldier& e : here_->enemies)
@@ -1357,7 +1381,7 @@ void Play::update_shots(int list)
             const bool vehicle = target.def().traits & kVehicle, right = s.vx >= 0;
             const bool armour = effect & Actor::kArmour;
             const int x = s.hit_x(target.body), y = s.hit_y(target.body);
-            sound_at(armour ? w.wall_sound : w.hit_sound[vehicle], s.body.x, s.body.y, 0, any_pitch());
+            if (!s.touched) sound_at(armour ? w.wall_sound : w.hit_sound[vehicle], s.body.x, s.body.y, 0, any_pitch());
             const uint32_t mark = armour ? w.wall_effect : vehicle ? w.armour_effect[right] : w.hit_effect[right];
             if ((w.damage_kind & 0x10000) && !(effect & Actor::kStopped)) {  // a laser goes on
                 if ((w.flags & 0x8000) && mark) flash(mark, x, y);
@@ -1369,7 +1393,10 @@ void Play::update_shots(int list)
             return Ended;
         };
         if (list == 0) {
-            if (Actor* a = first_at(squad(), s.body.rect()); a && strike(*a) == Ended) return true;
+            Soldiers::iterator leader, who;
+            Actor* a = (w.ball_flags & 0x1f) == 10 ? first_enemy(s.body.rect(), leader, who) : nullptr;  // hits everybody
+            if (!a) a = first_at(squad(), s.body.rect());
+            if (a && strike(*a) == Ended) return true;
         } else {
             Soldiers::iterator leader, who;
             if (Actor* a = first_enemy(s.body.rect(), leader, who); a && strike(*a) == Ended) {
@@ -1380,7 +1407,7 @@ void Play::update_shots(int list)
                 return true;
             }
         }
-        if (strike_farce(s, list)) return true;
+        if (strike_farce(s, list) || (list && strike_trap(s))) return true;
         const Shot::End end = s.land(motions_, here_->scene.rock());
         if (s.bounced_now) bounce(s);
         finish(s, list, end);
@@ -1391,19 +1418,17 @@ void Play::update_shots(int list)
 void Play::update_blasts(int list)
 {
     std::erase_if(blasts_[list], [&](Blast& b) {
-        const auto burn = [&](Actor& who) {
-            if (!b.damage || !who.touches(b.area)) return false;
-            who.take_hit(b.weapon->blast_kind, b.damage, b.right, here_->scene.conditions().rain);
-            return true;
-        };
-        if (list == 0) {
-            if (Actor* a = first_at(squad(), b.area)) burn(*a);
-        } else {
-            Soldiers::iterator leader, who;
-            if (Actor* a = first_enemy(b.area, leader, who)) burn(*a);
-        }
+        burn(b, list, !list);
         return !b.update(motions_);
     });
+}
+
+void Play::burn(const Blast& b, bool enemies, bool friends)
+{
+    Soldiers::iterator leader, who;
+    Actor* a = enemies ? first_enemy(b.area, leader, who) : nullptr;
+    if (!a && friends) a = first_at(squad(), b.area);
+    if (a && b.damage && a->touches(b.area)) a->take_hit(b.weapon->blast_kind, b.damage, b.right, here_->scene.conditions().rain);
 }
 
 // Who a shot or a blast there meets: the first in the original's lists, where the
@@ -1642,15 +1667,24 @@ void Play::tick(uint32_t input)  // 0x424c01
     ++tick_;
     if (caption_ticks_) --caption_ticks_;
     here_->scene.update();
+    rain_front_.update(here_->scene.conditions(), machine_);
+    rain_back_.update(here_->scene.conditions(), machine_);
+    update_ground();
     update_vending();  // the scene stands last in every level that has one
+    update_traps();
     update_farce();
     update_effects();
+    std::erase_if(loose_blasts_, [&](Blast& b) {  // 0x416f82
+        burn(b, true, true);
+        return !b.update(motions_);
+    });
     update_debris();
     update_items();
     update_vehicles();
     update_waiting();
     update_wrecks();
     spawn();
+    splash_drops();
     for (int list : {0, 1}) {
         update_bodies(list);
         update_shots(list);
@@ -1768,6 +1802,23 @@ void Play::ride(uint32_t input)
     drive(a);
 }
 
+// 0x42346c: heavy rain splashes on whatever is highest, in every second tick.
+void Play::splash_drops()
+{
+    if (here_->scene.conditions().rain != 2 || (tick_ & 1)) return;
+    const Rock& rock = here_->scene.rock();
+    for (int i = 0; i < 4; ++i) {
+        int column = machine_.level_random() + 0x80;
+        for (int n = (rock.width() - 1) & 0xff; n > 0 && column < rock.width(); --n, column += 0x100) {
+            const int y = rock.roof(column) * 4 - 8 - (machine_.level_random() & 7);
+            if (y < 0 || y >= here_->scene.height() || rock.at(column, y >> 2)) continue;
+            flash(kDropSplash, column * 4, y);
+            effects_.back().rises = true;
+            effects_.back().vy = -0x20000;
+        }
+    }
+}
+
 // 0x43d4ff: the fade from black, rain and the sky's flashes.
 void Play::tint()
 {
@@ -1790,7 +1841,9 @@ void Play::draw(Canvas& canvas)
 {
     const Canvas::Area whole = canvas.area();
     canvas.set_area({0, view_.top, Canvas::kWidth, view_.top + view_.height});
-    here_->scene.draw(canvas, camera_x_, camera_y_, kSky | kVista | kStage | kGimk);
+    here_->scene.draw(canvas, camera_x_, camera_y_, kSky | kVista);
+    rain_back_.draw(canvas, assets_, here_->scene.rock(), camera_x_, camera_y_);
+    here_->scene.draw(canvas, camera_x_, camera_y_, kStage | kGimk);
     draw_farce(canvas);
     for (auto& [machine, sale] : here_->scene.sales())
         if (sale.shown > 0 && sale.shown < kLabelTicks) {  // 0x44a028
@@ -1801,7 +1854,7 @@ void Play::draw(Canvas& canvas)
     const auto sprite = [&](uint32_t frame, uint32_t base, int x, int y) {
         if (frame) here_->scene.draw_sprite(canvas, camera_x_, camera_y_, frame, base, x, y);
     };
-    const auto person = [&](const Actor& a) { sprite(a.frame, a.tile_base, a.body.x, a.body.y); };
+    const auto person = [&](const Actor& a) { draw_person(canvas, a); };
     // The order of 0x42309e.
     int place = 0;
     for (const Actor& a : here_->wrecks) draw_vehicle(canvas, a, false, place++);
@@ -1846,6 +1899,7 @@ void Play::draw(Canvas& canvas)
         for (const Shot& s : list) sprite(s.frame, 0, s.body.x, s.body.y);
     for (const auto& list : blasts_)
         for (const Blast& b : list) sprite(b.frame, 0, b.x, b.y);
+    for (const Blast& b : loose_blasts_) sprite(b.frame, 0, b.x, b.y);
     for (const Effect& e : effects_)
         if (e.bubble && e.vy < -0x60000) {  // 0x416b3d: it wobbles
             constexpr int kWobble[8][2] = {{0, 0}, {3, 0}, {1, 2}, {0, 2}, {-3, 0}, {-2, -1}, {-1, -2}, {0, -1}};
@@ -1854,6 +1908,7 @@ void Play::draw(Canvas& canvas)
             sprite(e.frame, 0, e.x, e.y);
         }
     for (const Shot& s : debris_) sprite(s.frame, 0, s.body.x, s.body.y);
+    rain_front_.draw(canvas, assets_, here_->scene.rock(), camera_x_, camera_y_);
     here_->scene.draw(canvas, camera_x_, camera_y_, kFront);
     if (caption_ticks_ && (machine_.frame & 12)) {  // 0x43db3a
         const Rect16 r = assets_.tile_rect(caption_);
@@ -1910,7 +1965,7 @@ void Play::draw_player(Canvas& canvas)  // 0x42e95a
         if (frame) here_->scene.draw_sprite(canvas, camera_x_, camera_y_, frame, base, x, y);
     };
     // From the back of the row, so that those ahead are on top (0x412cac).
-    for (auto s = squad_.rbegin(); s != squad_.rend(); ++s) sprite(s->actor.frame, s->actor.tile_base, s->actor.body.x, s->actor.body.y);
+    for (auto s = squad_.rbegin(); s != squad_.rend(); ++s) draw_person(canvas, s->actor);
     const Body& b = player_.body;
     if (player_.charge) sprite(player_.charge < kFullCharge ? kCharging : kCharged, kBlinking, b.x, b.y);
     if (shield_ && ((machine_.frame & 1) || shield_ > 25)) sprite(kShield, 0, b.x, b.y + (player_.result & 0x40000000 ? 12 : 0));
@@ -1919,7 +1974,25 @@ void Play::draw_player(Canvas& canvas)  // 0x42e95a
         const WeaponLabel label = weapon_label(assets_.exe, weapon_kind());
         draw_label(canvas, label.name, label.color, b.rect());
     }
-    sprite(player_.frame, player_.tile_base, b.x, b.y);
+    draw_person(canvas, player_);
+}
+
+// 0x418cec, 0x42da6d: with the marks of poison, acid, cold and heat, and the rain that hits the head.
+void Play::draw_person(Canvas& canvas, const Actor& a)
+{
+    const auto sprite = [&](uint32_t frame, uint32_t base, int x, int y) { here_->scene.draw_sprite(canvas, camera_x_, camera_y_, frame, base, x, y); };
+    const int x = a.body.x, y = a.body.y;
+    if (a.effects & 2) return;
+    if (a.frame) {
+        const int low = a.result & 0x20000000 ? a.body.h >> 2 : 0;
+        if (a.poison) sprite(a.poison < 0 ? 0x46e298 : 0x46e268, 0, x, y + low);
+        if (a.cold) sprite(a.cold < 0 ? 0x46e288 : 0x46e278, 0, x, y + low);
+        sprite(a.frame, a.tile_base, x, y);
+    }
+    const int rain = here_->scene.conditions().rain;
+    if (!rain || (a.result & 0x10002000) != 0x10000000) return;
+    const int r = machine_.random();
+    if (rain == 2 || (r & 0x80)) sprite(kRainOnHead, 0, x - 2 + (r & 3), y - 2 + (r >> 2 & 3) + (a.result & 0x40000000 ? a.body.h / 2 : 0));
 }
 
 }  // namespace hdk

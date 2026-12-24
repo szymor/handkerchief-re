@@ -49,7 +49,7 @@ private:
     Sight look(const Actor& self, const Squad& targets) const;  // 0x4200d0, 0x42028d
     uint32_t area(const Actor&, uint32_t can, const Sight&, uint32_t tick);
     uint32_t escape(const Actor&, uint32_t can, const Sight&, uint32_t tick);
-    uint32_t guard(const Actor&, const Sight&, uint32_t tick, Machine&);
+    uint32_t guard(const Actor&, const Sight&, int gun, const Squad&, uint32_t tick, Machine&);
     uint32_t earth(const Actor&, uint32_t can, uint32_t tick, Machine&);
     uint32_t chase(const Actor&, uint32_t can, const Sight&, uint32_t tick, Machine&);
     void speak(Voice v, bool now) { if (now) voice_ = v; }

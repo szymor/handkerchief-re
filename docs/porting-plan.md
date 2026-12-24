@@ -117,9 +117,11 @@ exist yet.
 
 ### 5. Full single-player game
 - [x] All eleven soldiers, enemy squads and every way enemies behave
-- [x] Vending machines (the ones that work a switch wait for the traps)
+- [x] Vending machines
 - [x] Vehicles: robots, jumpers, tanks, cars, aircraft, submarines, gun posts
-- [ ] Switches, traps, moving ground and water, airships
+- [x] Switches, traps, moving ground and water, falling rain
+- [ ] Airships (`CZeppelin`), billboards and key coins that can be shot, the enemies with
+  the definitions `0x47fe28` and `0x47f5f0`
 - [ ] Remaining special enemies (`CZSuprier`, `CZChicken`, `CChibi`, `CKeyMan0`, `CStepLR`,
   `CCntner1`) and the bosses
 - [ ] Remaining scenes, save boxes and shops

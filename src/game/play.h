@@ -13,6 +13,7 @@
 #include "game/farce.h"
 #include "game/hud.h"
 #include "game/item.h"
+#include "game/rain.h"
 #include "game/scene.h"
 #include "game/shot.h"
 #include "game/sound.h"
@@ -98,6 +99,7 @@ private:
     void press(Actor& enemy, Actor* target);  // hurts whom it touches
     void hush(Actor& a);
     void quiet(Actor& a);
+    void quiet_pools();
     void finish_tick(Actor& a, const Rect& stood, int row);
     void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
@@ -107,6 +109,17 @@ private:
     void update_farce();
     void draw_farce(Canvas& canvas);
     bool strike_farce(const Shot& s, int list);
+    bool strike_trap(const Shot& s);
+    void end_at_thing(const Shot& s, int list);
+    void update_traps();
+    void hit_trap(Trap& t, const Shot& s);
+    void fire(Trap& t);
+    void blow_up(const Trap& t, bool anywhere);
+    void throw_fragment(uint32_t weapon, int x, int y, bool wet, int longer);
+    void work(const Object& o);
+    void update_ground();
+    void splash_drops();
+    void draw_person(Canvas& canvas, const Actor& a);
     enum Role : int { Player = -1, Extra = 0, Boss = 1 };
     uint32_t direct(Actor& who, Role role, uint32_t action);
     bool scene_runs() const { return here_->farce && here_->farce->running(); }
@@ -178,6 +191,7 @@ private:
     void finish(const Shot& s, int list, Shot::End end);
     void update_shots(int list);
     void update_blasts(int list);
+    void burn(const Blast& b, bool enemies, bool friends);
     void burst(const Shot& s, int list, int x, int y);
     void update_enemies();
     void fire(Actor& who, int list, int owner);
@@ -222,9 +236,11 @@ private:
     Hud hud_;
     Weapon item_flight_;
     Weapon medal_flight_;  // the same, but it lies longer
+    RainLayer rain_front_, rain_back_;
     std::vector<Item> items_;
     std::vector<Shot> shots_[2];  // the enemies', the player's
     std::vector<Blast> blasts_[2];
+    std::vector<Blast> loose_blasts_;  // of traps; they hurt everybody
     std::vector<Effect> effects_;
     std::vector<Shot> debris_;
     uint32_t tick_ = 0;

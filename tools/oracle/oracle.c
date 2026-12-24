@@ -10,6 +10,7 @@
 //   HDK_TICKS   stop after this many ticks
 //   HDK_SAFE    if set, the player cannot die (the original's own -u switch)
 //   HDK_LEVEL   level a new game starts in instead of a0
+//   HDK_NO_TITLE  if set, new worlds are not announced (needed to start in the first part of one)
 //   HDK_RAIN    tick at which the level's `weather` switch is turned on
 //   HDK_PAUSE   "tick": presses the pause key (F1) after that tick
 //   HDK_PLACE   "tick x y": moves the player there after that tick
@@ -233,6 +234,11 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     original_demo = (void*)t;
     hook(0x45651c, demo);
     if (getenv("HDK_LEVEL")) *(const char**)0x4899a0 = strdup(getenv("HDK_LEVEL"));
+    if (getenv("HDK_NO_TITLE")) {  // skip the announcement of a new world, which fails without a game start before it
+        DWORD old;
+        VirtualProtect((void*)0x4553d5, 1, PAGE_EXECUTE_READWRITE, &old);
+        *(unsigned char*)0x4553d5 = 0xeb;
+    }
     hook(0x4540c2, logos);
     if (!getenv("HDK_TITLE")) hook(0x45613a, title_loop);
     hook(0x421ec3, limiter);

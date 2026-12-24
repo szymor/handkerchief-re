@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 namespace hdk {
 
@@ -25,13 +26,9 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
     w.trail = exe.u32(va + 0x24);
     w.sound_loops = exe.u32(va + 0x50) & 1;
     if (const uint32_t blast = exe.u32(va + 0x4c)) {
-        w.explodes = true;
-        w.blast_kind = exe.u32(blast + 4);
-        w.blast_look = exe.u32(blast + 8);
-        w.blast_area = {i32(blast + 0x10), i32(blast + 0x14), i32(blast + 0x18), i32(blast + 0x1c)};
-        w.blast_damage = i32(blast + 0x20);
-        w.blast_step = i32(blast + 0x24);
+        load_blast(exe, blast, w);
     }
+    w.trap_sound = byte(va + 0x57);
     w.bounce_sound = byte(va + 0x5a);
     w.wall_sound = byte(va + 0x5b);
     w.damage = i32(va + 0x64);
@@ -54,6 +51,17 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
     w.own_life = w.life;
     if (i32(va + 0x60) >= 0) w.life = i32(va + 0x60);
     return w;
+}
+
+void load_blast(const Exe& exe, uint32_t va, Weapon& w)
+{
+    const auto i32 = [&](uint32_t at) { return int(exe.u32(va + at)); };
+    w.explodes = true;
+    w.blast_kind = exe.u32(va + 4);
+    w.blast_look = exe.u32(va + 8);
+    w.blast_area = {i32(0x10), i32(0x14), i32(0x18), i32(0x1c)};
+    w.blast_damage = i32(0x20);
+    w.blast_step = i32(0x24);
 }
 
 void load_flight(const Exe& exe, uint32_t ball, uint32_t dirs, Weapon& w)
@@ -99,6 +107,7 @@ Shot::Shot(const Motions& motions, const Weapon& w, const Launch& from)
 bool Shot::fly(const Rock& rock, const Wind& wind)
 {
     const Weapon& w = *weapon;
+    touched = std::exchange(touches, false);
     damage = std::clamp(damage + (wet ? w.damage_step_wet : w.damage_step), 0, w.damage);
 
     const int x = fraction_x + vx, y = fraction_y + vy;

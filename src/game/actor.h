@@ -180,6 +180,7 @@ struct Pond {
     int harm = 0, harm_afloat = 0;  // +0x30, +0x34: change of health per tick
     uint8_t surface = 0;            // +4: the cells it is made of
     uint32_t splash = 0, plunge = 0, bubble = 0;  // +0x38: pictures
+    uint32_t steam = 0;             // +0x44: rises from it
 };
 
 class Actor {

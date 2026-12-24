@@ -3,12 +3,15 @@
 #pragma once
 #include <array>
 #include <set>
+#include <utility>
 
 #include "formats/level.h"
 #include "game/canvas.h"
 #include "game/actor.h"
 #include "game/machine.h"
 #include "game/rock.h"
+#include "game/switches.h"
+#include "game/trap.h"
 
 namespace hdk {
 
@@ -58,7 +61,7 @@ public:
     // camera is at camera_x, camera_y.
     void draw_sprite(Canvas& canvas, int camera_x, int camera_y, uint32_t frame, uint32_t base, int x, int y);
     void update();  // once per tick
-    void update_ground();  // part of update(): ground that a switch removes or brings (0x42c015)
+    void update_ground();  // part of update(): ground that a switch removes, brings or moves
     void step_weather();  // part of update(): changes wind and rain as time passes (0x4407a4)
     void set_conditions(const Conditions& c);
 
@@ -67,9 +70,29 @@ public:
     int sky_number() const;
     void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
     const Level& level() const { return level_; }
-    // Weather and switches stay as they were in the level the player came from.
+    // The player comes from there: weather and some switches stay as they were.
     void continue_from(const Scene& from);
-    void set_switch(const std::string& name, int value) { switches_[name] = value; }
+    Switches& switches() { return switches_; }
+    // Water (CPond), which may rise and sink.
+    struct Pool {
+        const Object* object;
+        int depth = 0;       // +0x68, in units of 4 pixels; 0: dry but for what is always there
+        int depth_before = 0;
+        int moving = 0;      // +0x6c: ticks until its sound ends
+        uint32_t flow = 0, splash = 0;  // +0x70, +0x74: sounds
+    };
+    std::vector<Pool>& pools() { return pools_; }
+    Rect pool_rect(const Object& o) const;
+    std::optional<Pond> pond(const Object& o);
+    std::optional<int> water_line(const Object& o) const { return switches_.height(o.text.at("switch")); }
+    bool lift_shook() { return std::exchange(lift_shook_, false); }  // one that shakes the picture moved
+    std::vector<Trap>& traps() { return traps_; }  // in the order they act
+    // The one a shot there hits (0x4493fe).
+    Trap* trap_at(const Rect& r);
+    const Trap* trap(const Object& o) const;
+    // Of an object's direct children that are traps, all are destroyed (0x42a389).
+    bool stripped(const Object& o) const;
+    void block(const Trap& t, bool there);  // 0x449bbb: a solid one in the grid
     // The first exit, sign or placed item there that a player may use (0x42a226).
     // `switched`: the player pressed the switch key.
     const Object* usable(const Rect& who, bool switched, bool right);
@@ -126,17 +149,20 @@ private:
     void step_sky();
     void draw_tree(const View& v, const Object& o);
     void draw_children(const View& v, const Object& o);
+    Rect picture_rect(uint32_t frame, int x, int y);
     void draw_frame(const View& v, const Frame& frame, uint32_t base, int x, int y);
     void draw_pole(const View& v, const Object& o);
     void draw_pond(const View& v, const Object& o);
     void draw_sky(Canvas& canvas, int level_y);
     Look look(const Object& o);
     int pond_depth(const Object& o) const;
+    int lift_y(const Object& o) const { return switches_.height(o.text.at("switch")).value_or(0) & ~3; }  // 0x42c51b
+    void settle();
     void fill_rock(const Object& o);
+    void fill_pool(const Object& o, int depth, bool there);
     const Frame& frame_at(uint32_t va);
     uint32_t definition(const Object& o, uint32_t table);
     int switch_value(const std::string& name) const;
-    std::optional<int> height_value(const std::string& name) const;
 
     Assets& assets_;
     Machine& machine_;
@@ -147,8 +173,13 @@ private:
     std::vector<std::string> problems_;
     std::set<const Object*> taken_;
     std::map<const Object*, Sale> sales_;
-    std::map<std::string, int> switches_;
+    Switches switches_;
     std::vector<std::pair<const Object*, bool>> ground_;  // CEarthRock, and whether it is there
+    std::vector<std::pair<const Object*, int>> lifts_;    // CEarthFluct, and where it was put into the grid
+    std::vector<Pool> pools_;
+    std::vector<Trap> traps_;
+    bool lift_shook_ = false;
+    int weather_left_ = 7;  // +0xa8: levels to enter until the weather changes
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
 };

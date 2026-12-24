@@ -20,6 +20,7 @@ struct Weapon {  // for example 0x481498, the pistol
     int sound[2] = {};         // +0x52: fired by the player, by an enemy
     bool sound_loops = false;  // +0x50 bit 0: one long sound while it fires
     int bounce_sound = 0;      // +0x5a
+    int trap_sound = 0;        // +0x57: fired by a trap
     int wall_sound = 0, hit_sound[2] = {};  // +0x5b, +0x5e: flesh, vehicle; 0xff: none
     int life = 0;              // +0x60
     int own_life = 0;          // the ball's own, for a fan of shots
@@ -43,6 +44,8 @@ Weapon load_weapon(const Exe& exe, uint32_t va);
 // The part of the above that every thrown thing has: CBall definition and speeds.
 void load_flight(const Exe& exe, uint32_t ball, uint32_t speeds, Weapon& w);
 
+void load_blast(const Exe& exe, uint32_t va, Weapon& w);
+
 // Weapons by address, read when first asked for.
 class Armoury {
 public:
@@ -52,6 +55,14 @@ public:
         if (!va) return nullptr;
         auto it = weapons_.find(va);
         if (it == weapons_.end()) it = weapons_.emplace(va, load_weapon(exe_, va)).first;
+        return &it->second;
+    }
+    // An explosion without a weapon.
+    const Weapon* blast(uint32_t va)
+    {
+        if (!va) return nullptr;
+        auto [it, fresh] = weapons_.try_emplace(va);
+        if (fresh) load_blast(exe_, va, it->second);
         return &it->second;
     }
 
@@ -84,6 +95,8 @@ struct Shot {
     bool wet = false;                    // +0x68 bit 0
     bool rolling = false;                // +0x68 bit 1: on a floor
     bool bounced = false;                // +0x68 bit 3: off a wall; the next one stops it
+    bool touches = false;                // +0x68 bit 8: somebody or something in this tick
+    bool touched = false;                // +0x68 bit 9: the same in the tick before
     uint8_t extra_stops = 0;             // +0x6d
     int floor_y = 0;                     // +0x70
     int damage = 0;                      // +0x8c

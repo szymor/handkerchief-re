@@ -78,7 +78,7 @@ void load(Actor& a, const Record& r)
 void ground(Scene& scene, const std::vector<Record>& log, size_t t)
 {
     constexpr uint32_t kMaster = 0x480510;
-    if (t && log[t - 1].u32(0x78) == kMaster) scene.set_switch("nurse", 2);
+    if (t && log[t - 1].u32(0x78) == kMaster) scene.switches().set("nurse", 2);
     scene.update_ground();
 }
 

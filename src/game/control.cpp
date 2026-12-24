@@ -85,6 +85,8 @@ uint32_t upright(int side, uint32_t can)  // 0x41f8d6
     return side ? (up ? up : down) : (down ? down : up);
 }
 
+constexpr uint32_t kGunPost = 0x483850, kHighGunPost = 0x483948;  // what they answer to message 4 (0x43f047, 0x43f242)
+
 bool heavy(const Actor& a) { return a.def().traits & 0xc0000; }
 
 }  // namespace
@@ -132,13 +134,16 @@ PostControl::Sight PostControl::look(const Actor& self, const Squad& targets) co
 uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine)
 {
     voice_ = Silent;
+    // A manned gun post only guards, whatever its soldier would do on foot.
+    const int gun = self.def().va == kGunPost ? 1 : self.def().va == kHighGunPost ? 2 : 0;
+    if (gun || kind_ == Guard) return guard(self, look(self, targets), gun, targets, tick, machine);
     const uint32_t can = options(self, floor, now);
     uint32_t out = 0;
     switch (kind_) {
     case Area: out = area(self, can, look(self, targets), tick); break;
     case Earth: out = earth(self, can, tick, machine); break;
     case Chase: out = chase(self, can, look(self, targets), tick, machine); break;
-    case Guard: return guard(self, look(self, targets), tick, machine);
+    case Guard: break;
     case Escape: out = escape(self, can, look(self, targets), tick); break;
     case AreaEscape:  // 0x42172d
         out = tick & 0x100 ? area(self, can, look(self, targets), tick) : escape(self, can, look(self, targets), tick);
@@ -209,11 +214,17 @@ uint32_t PostControl::area(const Actor& a, uint32_t can, const Sight& s, uint32_
     return out;
 }
 
-uint32_t PostControl::guard(const Actor& a, const Sight& s, uint32_t tick, Machine& machine)  // 0x41fcf8
+uint32_t PostControl::guard(const Actor& a, const Sight& s, int gun, const Squad& targets, uint32_t tick, Machine& machine)  // 0x41fcf8
 {
-    if (!s.target) return 0;
     const uint32_t phase = tick * 2 + uint32_t(post_.x >> 1);
     uint32_t out = 0;
+    if (!s.target) {
+        if (gun < 2 || (phase & 0x7f)) return 0;
+        const Rect above{a.body.x + post_.sight.left, a.body.y + post_.sight.top - 0xa0, a.body.x + post_.sight.right,
+                         a.body.y + post_.sight.bottom - 0xa0};
+        if (!first_at(targets, above)) return 0;
+        out = kJump;
+    }
     if (!(phase & 0x20)) out |= kShootNow;
     if (!(phase & 0x60)) out |= kThrowNow;
     if (s.side >= 0 && s.side != int(a.right)) {

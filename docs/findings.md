@@ -569,7 +569,7 @@ item handler knows that kind.
   bought meanwhile drops out. Without enough money only sound 0x3c plays.
 - Type 0 sells its item, from world `c` on with a medal one time in eight; type 1 one of
   eight prizes (`0x4871b8`); type 3 health, from world `c` on with more health one time in
-  eight; type 2 works the traps that belong to it (not ported yet).
+  eight; type 2 works the traps that belong to it (`0x449356`).
 
 **Check:** three purchases in `a0` were recorded and replayed with only the keys: 209
 ticks after the player was put there, items, camera, sounds' random numbers and player are
@@ -623,12 +623,64 @@ found; it can only change sounds and when a guard shouts.
 - Definitions with trait 0x8000000 move by whole pixels on the ground (`0x41d072`).
 - A marker's follower count 0 means "as usual in this world" (table `0x489928`).
 
-**Check:** six recordings of the title's squad (299 to 899 ticks) and one of a player's car
-ride (299 ticks) agree, except for the width of a speech balloon (our font is wider). Two more agree until something not ported
-yet appears: a robot until floor traps stop it (tick 96), a jumper until an unknown enemy
-(`0x47fe28`) hits it (about tick 106). Not recorded: plane, submarine and gun posts used
+**Check:** six recordings of the title's squad (299 to 899 ticks) and two of a player's ride (car
+and robot, 299 ticks each) agree, except for the width of a speech balloon (our font is
+wider). A jumper's ride agrees until an enemy that is not ported yet (`0x47fe28`) hits it
+(about tick 106). Not recorded: plane, submarine and gun posts used
 by the player, vehicles in rain, and a crew inside the player's vehicle. The original
 itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
+
+### Switches, moving ground and water
+- **Global switches** are made at `0x43ffd8`, those of a level at `0x44cb0c` and `0x4415d0`.
+  Every switch has a value from 0 to 2. Some also have a height that slides towards the
+  place that belongs to the value (`0x444eb2`). `rain`, `wind` and their relatives follow
+  the weather.
+- A button (`0x429318`) sets a value (0 to 2), steps up (3) or down (4), or changes
+  between 0 and 2 (5).
+- `CEarthRock` puts its cells into the grid while its condition holds, `CEarthFluct`
+  (`0x42c4dd`, `0x42c531`) follows a height, and `CPond` (`0x42cb76`, `0x42d506`) is filled
+  up to one. A pond named `def` is always full, because that switch has no height.
+- An enemy marker with flag 0x20 stands at its switch's height, less the last two bits
+  (`0x445fea`).
+- A new game starts with weather 0. The first level of a game skips `0x440da9` but not
+  `0x440e9e`, which takes one level random number if stage flag 1 is set.
+
+### Traps (`CTrap`)
+- Definitions are in the list at `0x486f98`. Flags at the start say whether it shoots,
+  explodes, sees the player by itself, blocks the way and so on (`src/game/trap.h`).
+  Update `0x448f91`, drawing `0x449389`, sight `0x449596`, started by others `0x449356`.
+- Shots from the player's side damage them. A destroyed one falls to pieces for 25 ticks.
+  An armoured one cannot be hurt while a trap that belongs to it still stands.
+
+### Rain
+- Two layers of drops (`0x421aab`; tables `0x47bbc8` in front, `0x47bbe8` behind the
+  level). Each has 512 tiles of 32x32 pixels, and they are scattered anew whenever rain,
+  wind or its direction changes (`0x421d01`, two app random numbers a drop). A row starts
+  16 tiles after the one above although it is 32 wide. Drops are not drawn under a roof
+  or in water (`0x421cba`).
+- In heavy rain, every second tick, four columns out of every 256 get a splash on whatever
+  is highest there (`0x42346c`). This uses level random numbers, so it matters.
+- Drawing somebody in the rain takes an app random number (`0x42da6d`), and so does each
+  piece of open water in heavy rain (`0x42d00a`).
+
+### Small rules found on the way
+- A shot that goes through something makes its sound only at the first touch (+0x68,
+  bits 8 and 9).
+- Whoever has no bombs, on foot or driving, gets those of the first follower if that is a
+  bomber (message 0x4c, `0x41e67f`, `0x42f9dd`).
+- Whoever mans a gun post always stands guard; the higher kind also looks up every 64 ticks.
+- New soldiers' footsteps say "left" whichever way they look (`0x41d14e`), so their
+  followers turn left at first.
+
+**Check:** the player was put next to switches, traps, lifts and ponds in 27 levels, and
+299 to 899 ticks were compared. In 17 recordings everything ported agrees: player, enemies,
+shots, camera and both random positions, also in heavy rain (two of 899 ticks). In one of
+them (`H1`) only the level random position differs, since airships use it. The camera
+stands up to 8 pixels off for a while after the player is put somewhere (up to 279 ticks),
+because the test moves the player at another point of the tick. The
+other ten contain airships or the enemies `0x47fe28` and `0x47f5f0`, or start with the
+boss's scene in `b0`. The rain's look comes from the code; it was not compared with a
+captured picture. Not ported: billboards (`0x4422b3`) and key coins (`0x447613`) can be shot.
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is
@@ -682,6 +734,8 @@ The Ghidra project and decompiler output are in the git-ignored `work/` folder.
 Function names there that were assigned from virtual table position are provisional.
 
 ## Notes on running the original
+- Started directly in a level with digit 0, it can crash in the announcement of the world.
+  `HDK_NO_TITLE` in `tools/oracle/oracle.c` skips that.
 - It crashes at `0x4108a2` if the display cannot switch to 640x480, because it
   uses a surface that was never created. Wine's virtual desktop avoids this.
 - `reference/run-original.sh` runs a copy, so your original files stay unmodified.

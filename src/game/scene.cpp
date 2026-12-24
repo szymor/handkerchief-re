@@ -19,15 +19,6 @@ constexpr uint32_t kPoleTwoUnits = 0x491a88, kPoleOneUnit = 0x491ab0;
 constexpr const char* kNoSwitch = "def";
 constexpr uint32_t kStateMask = 0xc0000000, kState1 = 0x40000000, kState3 = 0xc0000000;
 
-// Heights that named level switches have before anything is operated. Set by the
-// constructors of the global, stage and solo switch lists.
-const std::map<std::string, int> kStartHeights = {
-    {"wind_40a", 0x50},   {"wind_60a", 0x78},   {"wind_80a", 0xa0},   {"windLR_40a", 0x28}, {"windLR_40z", 0x28},
-    {"windLR_60a", 0x3c}, {"windLR_60z", 0x3c}, {"windLR_80a", 0x50}, {"windLR_80z", 0x50}, {"skey80a", 0xa0},
-    {"skey120a", 0xf0},   {"skey160a", 0x140},  {"tmp80l", 0xa0},     {"tmp80m", 0x50},     {"tmp80mm", 0x50},
-    {"tmp80hh", 0xa0},    {"f_key40z", 0xa0},   {"f_key80z", 0xa0},   {"f_key160z", 0x140}, {"f_clear40z", 0xa0},
-    {"f_clear80z", 0xa0}, {"f_clear160z", 0x140}};
-
 }  // namespace
 
 Assets::Assets(const std::filesystem::path& game_dir) : root(game_dir), exe(find_nocase(game_dir, "HDKWIN.exe"))
@@ -118,7 +109,7 @@ Conditions start_conditions(const Level& level)
     return c;
 }
 
-Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), machine_(machine), level_(std::move(level)), rock_(level_.rock)
+Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), machine_(machine), level_(std::move(level)), rock_(level_.rock), switches_(level_)
 {
     for (const Object* o : {&level_.vista, &level_.stage, &level_.front, &level_.gimk, &level_.exits, &level_.items})
         prepare(*o);
@@ -127,9 +118,65 @@ Scene::Scene(Assets& assets, Machine& machine, Level level) : assets_(assets), m
         wind_left_ = 800;
         wind_phase_ = conditions_.wind + (level_.stage_flags & 0x80 ? 0 : 4) + 1;
     }
+    settle();
+}
+
+// Puts everything that is not part of the level's own grid into it.
+void Scene::settle()
+{
+    rock_ = Rock(level_.rock);
+    ground_.clear();
+    lifts_.clear();
+    pools_.clear();
     fill_rock(level_.stage);
     fill_rock(level_.gimk);
     fill_rock(level_.front);
+    for (const Trap& t : traps_)
+        if (t.health) block(t, true);
+}
+
+void Scene::block(const Trap& t, bool there)
+{
+    if (!t.is(Trap::kStands)) return;
+    const Rect r{t.box.left + 8, t.box.top + t.lift, t.box.right - 8, t.box.bottom + t.lift};
+    if (there)
+        rock_.set(r, kBody);
+    else
+        rock_.clear(r, kBody);
+}
+
+const Trap* Scene::trap(const Object& o) const
+{
+    const auto t = std::find_if(traps_.begin(), traps_.end(), [&](const Trap& e) { return e.object == &o; });
+    return t == traps_.end() ? nullptr : &*t;
+}
+
+bool Scene::stripped(const Object& o) const
+{
+    return std::all_of(o.children.begin(), o.children.end(), [&](const Object& c) {
+        const Trap* t = trap(c);
+        return t && t->gone;
+    });
+}
+
+Trap* Scene::trap_at(const Rect& r)
+{
+    bool blocked = false;
+    const auto search = [&](const auto& self, const Object& o) -> const Object* {
+        const auto touches = [&](const Rect& box) { return box.left < r.right && r.left < box.right && box.top < r.bottom && r.top < box.bottom; };
+        const Trap* t = o.cls == "CTrap" ? trap(o) : nullptr;
+        if (t && t->health && touches(t->box)) return &o;
+        if (o.cls == "CVending")  // shots pass it, but not on to what is behind it
+            if (const auto v = vending(o); v && touches(v->rect)) blocked = true;
+        for (const Object& c : o.children) {
+            if (blocked) return nullptr;
+            if (const Object* found = self(self, c)) return found;
+        }
+        return nullptr;
+    };
+    if (traps_.empty()) return nullptr;
+    const Object* o = search(search, level_.gimk);
+    return const_cast<Trap*>(o ? trap(*o) : nullptr);
 }
 
 void Scene::update_ground()
@@ -143,20 +190,52 @@ void Scene::update_ground()
         else
             rock_.remove(o->grid, x, y);
     }
+    for (auto& [o, y] : lifts_) {  // 0x42c5f1
+        const int now = lift_y(*o), x = o->x + o->num.at("gridX"), dy = o->num.at("gridY");
+        if (now == y) continue;
+        if ((o->num.at("flags") & 1) && y) lift_shook_ = true;
+        rock_.remove(o->grid, x, y + dy);
+        rock_.stamp(o->grid, x, now + dy, 0xdf);
+        y = now;
+    }
+    for (Pool& p : pools_) {  // 0x42d0d1
+        p.depth_before = std::exchange(p.depth, pond_depth(*p.object));
+        if (p.depth != p.depth_before) fill_pool(*p.object, p.depth_before, false);
+        if (p.depth != p.depth_before || (p.object->num.at("flags") & 1)) fill_pool(*p.object, p.depth, true);
+    }
 }
 
 void Scene::continue_from(const Scene& from)
 {
-    switches_ = from.switches_;
+    switches_.settle();
+    switches_.continue_from(from.switches_);
     Conditions c = start_conditions(level_);
+    c.weather = from.conditions_.weather;
     c.rain = from.conditions_.rain;
     rain_left_ = from.rain_left_, rain_phase_ = from.rain_phase_;
+    weather_left_ = from.weather_left_;
+    if (c.time == 2) {  // 0x440da9
+        c.weather = 1;
+        weather_left_ = c.rain = rain_left_ = rain_phase_ = 0;
+    }
+    if (weather_left_) {
+        --weather_left_;
+    } else {
+        c.weather ^= 1;
+        weather_left_ = machine_.level_random() & 7;
+    }
+    if (level_.stage_flags & 1) {  // 0x440e9e
+        c.weather = level_.stage_flags >> 1 & 1;
+        weather_left_ = machine_.level_random() & 3;
+    }
     if (!(level_.stage_flags & 0x10)) {
         c.wind = from.conditions_.wind, c.wind_dir = from.conditions_.wind_dir;
         wind_left_ = from.wind_left_, wind_phase_ = from.wind_phase_;
     }
     sky_x_ = from.sky_x_, sky_speed_ = from.sky_speed_, sky_fraction_ = from.sky_fraction_;
     set_conditions(c);
+    for (Trap& t : traps_) t.reset();
+    settle();
 }
 
 const Object* Scene::usable(const Rect& who, bool switched, bool right)
@@ -170,6 +249,7 @@ const Object* Scene::usable(const Rect& who, bool switched, bool right)
         const std::optional<Vending> v = o.cls == "CVending" ? vending(o) : std::nullopt;
         const Rect r = s            ? s->rect
                        : v          ? v->rect
+                       : o.cls == "CGimkSW" ? picture_rect(definition(o, kSwitchDefs), o.x, o.y)
                        : o.has_rect ? Rect{o.x + o.rect[2], o.y + o.rect[3], o.x + o.rect[2] + o.rect[0], o.y + o.rect[3] + o.rect[1]}
                                     : Rect{o.x - 8, o.y - 8, o.x + 8, o.y + 8};
         return r.left < who.right && who.left < r.right && r.top < who.bottom && who.top < r.bottom;
@@ -178,7 +258,11 @@ const Object* Scene::usable(const Rect& who, bool switched, bool right)
         const auto sale = sales_.find(&o);
         if (sale != sales_.end()) sale->second.near = fits(o);
         if (sale != sales_.end() ? sale->second.near : false) return &o;
-        if ((o.cls == "CExit" || o.cls == "CMapKey" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
+        if (Trap* t = o.cls == "CTrap" ? const_cast<Trap*>(trap(o)) : nullptr; t && t->health && !t->waiting && t->is(Trap::kSeesYou)) {  // 0x449430
+            const Rect r = t->sight();
+            if (r.left < who.right && who.left < r.right && r.top < who.bottom && who.top < r.bottom) t->trigger();
+        }
+        if ((o.cls == "CExit" || (o.cls == "CGimkSW" && definition(o, kSwitchDefs)) || o.cls == "CMapKey" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
         for (const Object& c : o.children)
             if (const Object* found = self(self, c)) return found;
         return nullptr;
@@ -244,6 +328,7 @@ std::optional<Scene::Sign> Scene::sign(const Object& o)
 
 void Scene::step_weather()
 {
+    bool turned = false;
     static constexpr int kStrength[8] = {0, 1, 2, 1, 0, 1, 2, 1}, kDirection[8] = {0, 1, 1, 1, 0, 2, 2, 2};
     if (!conditions_.weather) {
         conditions_.rain = rain_left_ = rain_phase_ = 0;
@@ -261,7 +346,9 @@ void Scene::step_weather()
         machine_.wind = conditions_.wind = kStrength[wind_phase_];
         machine_.wind_dir = conditions_.wind_dir = kDirection[wind_phase_];
         wind_phase_ = (wind_phase_ + 1) & 7;
+        turned = true;
     }
+    switches_.update(conditions_.rain, conditions_.wind, conditions_.wind_dir, turned);
 }
 
 void Scene::set_conditions(const Conditions& c)
@@ -323,6 +410,8 @@ void Scene::prepare(const Object& o)
     look(o);
     if (o.cls == "CPond") definition(o, kPondDefs);
     if (o.cls == "CVending" && vending(o)) sales_[&o];
+    if (o.cls == "CTrap")
+        if (const uint32_t def = definition(o, kTrapDefs)) traps_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 0x18), o.x, o.y));
     for (const Object& c : o.children) prepare(c);
 }
 
@@ -333,18 +422,20 @@ int Scene::switch_value(const std::string& name) const
     if (name == "windLR") return conditions_.wind_dir;
     if (name == "time") return conditions_.time;
     if (name == "weather") return conditions_.weather;
-    const auto it = switches_.find(name);
-    return it == switches_.end() ? 0 : it->second;
+    return switches_.value(name);
 }
 
-std::optional<int> Scene::height_value(const std::string& name) const
+Rect Scene::picture_rect(uint32_t frame, int x, int y)
 {
-    for (const HeightBase& h : level_.heights)
-        if (h.name == name) {
-            const auto it = kStartHeights.find(name);
-            return h.y + (it == kStartHeights.end() ? 0 : it->second);
-        }
-    return {};
+    Rect all;
+    bool first = true;
+    for (const Tile& t : frame_at(frame)) {
+        const Rect16 size = assets_.tile_rect(t.id);
+        const Rect r{x + t.dx, y + t.dy, x + t.dx + size.w, y + t.dy + size.h};
+        all = first ? r : Rect{std::min(all.left, r.left), std::min(all.top, r.top), std::max(all.right, r.right), std::max(all.bottom, r.bottom)};
+        first = false;
+    }
+    return all;
 }
 
 // 0x42970e: every test named in the flags must pass. Bit 23 inverts.
@@ -402,8 +493,9 @@ Scene::Look Scene::look(const Object& o)
         const int v = switch_value(o.text.at("switch"));
         state(o.num.at("hideWhen") >> v & 1 ? kState3 : kState1);
     } else if (o.cls == "CTrap") {  // 0x44968a
-        indirect(kTrapDefs, 0x18);
-        state(kState1);
+        const Trap* t = trap(o);
+        l.frame = &frame_at(t ? t->look(machine_.frame & 1) : 0);
+        state(t ? t->state(machine_.frame & 1) : kState1);
     } else if (o.cls == "CVending") {  // 0x44a635
         const auto sale = sales_.find(&o);
         const bool lit = sale != sales_.end() && sale->second.lit;
@@ -437,8 +529,8 @@ void Scene::draw_pole(const View& v, const Object& o)  // 0x4421b8, 0x4428ca
 
 int Scene::pond_depth(const Object& o) const  // 0x42d4e0, in units of 4 pixels
 {
-    const auto level = height_value(o.text.at("switch"));
-    return level ? std::clamp((o.y + o.rect[3] - *level) >> 2, 0, int(o.grid.height) * 10 - 1) : 0;
+    const auto level = water_line(o);
+    return level ? std::max((pool_rect(o).bottom - *level) >> 2, 0) : 0;
 }
 
 Shower Scene::shower() const
@@ -447,23 +539,28 @@ Shower Scene::shower() const
     return {rain, int(assets_.exe.u32(0x46e2a8 + 4 * uint32_t(rain * 3 + conditions_.wind)))};
 }
 
+std::optional<Pond> Scene::pond(const Object& o)
+{
+    const uint32_t def = definition(o, kPondDefs);
+    if (!def) return {};
+    const Exe& exe = assets_.exe;
+    return Pond{exe.u32(def), int(exe.u32(def + 0x30)), int(exe.u32(def + 0x34)), uint8_t(exe.u32(def + 4)),
+                exe.u32(def + 0x38), exe.u32(def + 0x3c), exe.u32(def + 0x40), exe.u32(def + 0x44)};
+}
+
+Rect Scene::pool_rect(const Object& o) const
+{
+    const int left = o.x + o.rect[0], top = o.y + o.rect[1];
+    return {left, top, left + int(o.grid.width) * 40, top + int(o.grid.height) * 40};
+}
+
 std::optional<Pond> Scene::pond_at(const Rect& r)
 {
-    std::optional<Pond> found;
-    const auto search = [&](const auto& self, const Object& o) -> void {
-        if (found) return;
-        if (o.cls == "CPond" && !o.grid.cells.empty()) {
-            const int left = o.x + o.rect[0], top = o.y + o.rect[1];
-            const int right = left + int(o.grid.width) * 40, bottom = top + int(o.grid.height) * 40;
-            const uint32_t def = definition(o, kPondDefs);
-            if (def && left < r.right && r.left < right && top < r.bottom && r.top < bottom)
-                found = Pond{assets_.exe.u32(def), int(assets_.exe.u32(def + 0x30)), int(assets_.exe.u32(def + 0x34)),
-                             uint8_t(assets_.exe.u32(def + 4)), assets_.exe.u32(def + 0x38), assets_.exe.u32(def + 0x3c), assets_.exe.u32(def + 0x40)};
-        }
-        for (const Object& c : o.children) self(self, c);
-    };
-    for (const Object* part : {&level_.stage, &level_.gimk, &level_.front}) search(search, *part);
-    return found;
+    for (const Pool& p : pools_) {
+        const Rect box = pool_rect(*p.object);
+        if (p.depth && box.left < r.right && r.left < box.right && box.top < r.bottom && r.top < box.bottom) return pond(*p.object);
+    }
+    return {};
 }
 
 // Puts moving ground and water into the collision grid.
@@ -474,25 +571,35 @@ void Scene::fill_rock(const Object& o)
         ground_.push_back({&o, condition(uint32_t(o.num.at("condition")), o.text.at("switch"))});
         if (ground_.back().second) rock_.stamp(o.grid, o.x + offset("gridX"), o.y + offset("gridY"), 0xdf);
     }
-    if (o.cls == "CEarthFluct")  // 0x42c531
-        rock_.stamp(o.grid, o.x + offset("gridX"), height_value(o.text.at("switch")).value_or(0) + offset("gridY"), 0xdf);
-    if (o.cls == "CPond" && !o.grid.cells.empty()) {  // 0x42d506
-        const uint32_t def = definition(o, kPondDefs);
-        const uint8_t bits = def ? uint8_t(assets_.exe.u32(def + 4)) : uint8_t(0);
-        const int w = int(o.grid.width), h = int(o.grid.height), depth = pond_depth(o);
-        const int partial = h - depth / 10 - 1, left = o.x + o.rect[0], top = o.y + o.rect[1];
-        for (int row = 0; row < h; ++row)
-            for (int col = 0; col < w; ++col) {
-                const uint8_t c = o.grid.cells[size_t(row * w + col)];
-                const Rect cell{left + col * 40, top + row * 40, left + col * 40 + 40, top + row * 40 + 40};
-                if (c & 0x30) continue;
-                if (row <= partial && (c & 4)) rock_.set(cell, bits);
-                if (!depth) continue;
-                if (row == partial && (c & 1)) rock_.set({cell.left, cell.bottom - depth % 10 * 4 - 4, cell.right, cell.bottom}, bits);
-                if (row > partial && (c & 5)) rock_.set(cell, bits);
-            }
+    if (o.cls == "CEarthFluct") {  // 0x42c531
+        lifts_.push_back({&o, lift_y(o)});
+        rock_.stamp(o.grid, o.x + offset("gridX"), lifts_.back().second + offset("gridY"), 0xdf);
+    }
+    if (o.cls == "CPond" && !o.grid.cells.empty() && definition(o, kPondDefs)) {
+        const int depth = pond_depth(o);
+        pools_.push_back({&o, depth, depth});
+        fill_pool(o, depth, true);
     }
     for (const Object& c : o.children) fill_rock(c);
+}
+
+void Scene::fill_pool(const Object& o, int depth, bool there)  // 0x42d506
+{
+    const uint8_t bits = pond(o)->surface;
+    const int w = int(o.grid.width), h = int(o.grid.height);
+    depth = std::min(depth, h * 10 - 1);
+    const int partial = h - depth / 10 - 1, left = o.x + o.rect[0], top = o.y + o.rect[1];
+    const auto fill = [&](const Rect& r) { there ? rock_.set(r, bits) : rock_.clear(r, bits); };
+    for (int row = 0; row < h; ++row)
+        for (int col = 0; col < w; ++col) {
+            const uint8_t c = o.grid.cells[size_t(row * w + col)];
+            const Rect cell{left + col * 40, top + row * 40, left + col * 40 + 40, top + row * 40 + 40};
+            if (c & 0x30) continue;
+            if (row <= partial && (c & 4)) fill(cell);
+            if (!depth) continue;
+            if (row == partial && (c & 1)) fill({cell.left, cell.bottom - depth % 10 * 4 - 4, cell.right, cell.bottom});
+            if (row > partial && (c & 5)) fill(cell);
+        }
 }
 
 void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
@@ -503,7 +610,7 @@ void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
     const Exe& exe = assets_.exe;
     const int left = v.x + o.x + o.rect[0], top = v.y + o.y + o.rect[1];
 
-    const int depth = pond_depth(o);
+    const int depth = std::min(pond_depth(o), h * 10 - 1);
 
     const uint32_t colors = def + (conditions_.wind ? 0x20 : 0x10);
     const uint32_t surface_id = exe.u32(colors), full_id = exe.u32(def + 8);
@@ -518,6 +625,15 @@ void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
     surface.x = int16_t(surface.x + machine_.step(step) * 40);
     const Rect16 full = rect(full_id);
     const auto put = [&](int col, int y, Rect16 r) { v.canvas.blit(assets_.sheets[sheet], r, left + col * 40, y, true); };
+    const uint32_t drops = conditions_.rain == 2 ? exe.u32(def + 0xc) : 0;
+    const auto rain = [&](int col, int y) {  // 0x42d00a: heavy rain on the open surface
+        const int x = left + col * 40;
+        if (!drops || !rock_.open_sky(x - v.x, y - v.y)) return;
+        const int r = machine_.random();
+        if (r & 12) assets_.draw_tile(v.canvas, drops + uint32_t(machine_.tile_step(drops)), x + (r >> 5), y + (r & 3) + 4 - 20);
+    };
+    const Rect view{v.canvas.left, v.canvas.top, v.canvas.right, v.canvas.bottom};
+    if (left >= view.right || left + w * 40 <= view.left || top >= view.bottom || top + h * 40 <= view.top) return;
 
     const int partial = h - depth / 10 - 1;  // row that holds the water surface
     for (int row = 0; row < h; ++row)
@@ -525,14 +641,19 @@ void Scene::draw_pond(const View& v, const Object& o)  // 0x42cb76
             const uint8_t c = o.grid.cells[size_t(row * w + col)];
             if (c & 0x40) continue;
             const int y = top + row * 40;
-            if (row <= partial && (c & 4)) put(col, y, c & 8 ? surface : full);  // always filled
+            if (row <= partial && (c & 4)) {  // always filled
+                put(col, y, c & 8 ? surface : full);
+                if (c & 8) rain(col, y);
+            }
             if (!depth) continue;
             if (row == partial && (c & 1)) {
                 Rect16 r = surface;
                 r.h = int16_t(depth % 10 * 4 + 4);
                 put(col, y + 40 - r.h, r);
+                rain(col, y + 40 - r.h);
             } else if (row > partial && (c & 5)) {
                 put(col, y, c & 2 ? surface : full);
+                if (c & 2) rain(col, y);
             }
         }
 }
@@ -546,13 +667,21 @@ void Scene::draw_tree(const View& v, const Object& o)
 {
     if (o.cls == "CEarthFluct") {  // 0x42c4dd
         draw_children(v, o);
-        draw_frame(v, o.tiles, o.base, o.x, height_value(o.text.at("switch")).value_or(0) & ~3);
+        draw_frame(v, o.tiles, o.base, o.x, lift_y(o));
         return;
     }
     if (o.cls == "CPond") draw_pond(v, o);
     if (o.cls == "CBillboard" || o.cls == "CBillNet") draw_pole(v, o);
     const Look l = look(o);
-    if (l.visible) draw_frame(v, *l.frame, l.base, o.x, o.y);
+    if (Trap* t = o.cls == "CTrap" ? const_cast<Trap*>(trap(o)) : nullptr) {  // 0x449389
+        int jolt = t->struck ? 1 + int(machine_.frame & 1) : 0;
+        if (t->is(Trap::kHeavyJolt)) jolt *= 2;
+        draw_frame(v, *l.frame, l.base, o.x + (t->struck == 1 ? -jolt : jolt), o.y + t->lift);
+        t->struck = 0;
+        t->gone = !t->health;
+    } else if (l.visible) {
+        draw_frame(v, *l.frame, l.base, o.x, o.y);
+    }
     draw_children(v, o);
 }
 

@@ -148,6 +148,14 @@ void Play::update_debris()
     });
 }
 
+void Play::end_at_thing(const Shot& s, int list)  // 0x4288e7
+{
+    const Weapon& w = *s.weapon;
+    if (!s.touched) sound_at(w.hit_sound[1], s.body.x, s.body.y, 0, any_pitch());
+    burst(s, list, s.body.x, s.body.y);
+    if (!s.explodes() || !(w.flags & 0x10)) flash(w.armour_effect[s.vx >= 0], s.body.x, s.body.y);
+}
+
 // 0x4449c1, 0x4288e7: true if the shot ended at the house or the like.
 bool Play::strike_farce(const Shot& s, int list)
 {
@@ -164,9 +172,7 @@ bool Play::strike_farce(const Shot& s, int list)
         if (f.flags & kSeenOnHud) hud_.react(Hud::Disturbed);
         if (!f.health && (f.flags & kQuakes)) shake(f.flags & kQuakesLong ? 0x40 : 0x20, Quaking);
     }
-    sound_at(w.hit_sound[1], s.body.x, s.body.y, 0, any_pitch());
-    burst(s, list, s.body.x, s.body.y);
-    if (!s.explodes() || !(w.flags & 0x10)) flash(w.armour_effect[s.vx >= 0], s.body.x, s.body.y);
+    end_at_thing(s, list);
     return true;
 }
 

@@ -38,6 +38,7 @@ public:
 
     int surface(int x, int y, uint8_t bits) const;  // 0x40bb19: where such cells begin, seen from there
     bool open_sky(int x, int y) const;  // 0x40c600: nothing overhead, so rain falls here
+    int roof(int column) const { return roofs_[size_t(column)]; }  // the first covered row
     void find_roofs();                  // 0x40c4f2
 
 private:
