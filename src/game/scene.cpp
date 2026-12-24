@@ -42,6 +42,11 @@ Assets::Assets(const std::filesystem::path& game_dir) : root(game_dir), exe(find
     for (size_t i = 0; i < sheets.size(); ++i) {
         sheets[i] = load_bmp(find_nocase(root, std::string("Bitmap/Hdk") + kSheets[i].file + ".bmp"));
         rects[i] = exe.rects(kSheets[i].rects);
+        if (i == 9)  // sheet 8 facing the other way (flag 0x10, set at 0x4518b8)
+            for (int y = 0; y < sheets[i].height; ++y) {
+                const auto row = sheets[i].pixels.begin() + y * sheets[i].width;
+                std::reverse(row, row + sheets[i].width);
+            }
     }
     sky_rects = exe.rects(0x491598);
     std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.base.begin());

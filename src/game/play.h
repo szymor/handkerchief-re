@@ -1,7 +1,8 @@
 // A running level: the player, the camera and the scenery.
 //
-// Still missing (docs/porting-plan.md, milestone 4): the opening scene and the
-// other enemies.
+// Also plays the title screen: a squad that finds its own way through a level.
+//
+// Still missing (docs/porting-plan.md): the other enemies, vehicles and scenes.
 #pragma once
 #include <list>
 #include <map>
@@ -9,6 +10,7 @@
 #include <set>
 
 #include "game/control.h"
+#include "game/farce.h"
 #include "game/hud.h"
 #include "game/item.h"
 #include "game/scene.h"
@@ -19,9 +21,11 @@ namespace hdk {
 
 class Play {
 public:
-    Play(Assets& assets, Machine& machine, SoundQueue& sounds, const std::string& level);
+    Play(Assets& assets, Machine& machine, SoundQueue& sounds, const std::string& level, bool demo = false);
 
     void step(Canvas& canvas, uint32_t buttons);  // one tick
+    void step_demo(Canvas& canvas);
+    void silence();  // stops the long sounds of everyone in the level
     const Actor& player() const { return player_; }
     // The game ends some time after the player's death, sooner with a button.
     bool over(bool button) const { return dead_ticks_ > (button ? 25 : 250); }
@@ -46,6 +50,10 @@ private:
         int ticks = 0;          // until a waiting one is an enemy again; how long a ghost has followed
         std::string speech = {};  // of a ghost: what it says once it has joined
         uint32_t speech_tiles = 0;
+        std::optional<Actor> rider = {};  // +0x114: of a vehicle
+        bool scripted = false;  // CCtrlDefn: does nothing by itself
+        int role = 0;           // in a scene: bits 24-27 of the mark's flags
+        uint32_t engine[2] = {};  // sounds of a vehicle: standing, moving
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -68,11 +76,39 @@ private:
         Soldiers waiting;              // turned, but not yet in the player's squad
         std::list<Actor> bodies[2];    // the enemies', the player's; newest first
         std::set<const Object*> spawned;  // marks that have placed their enemy
+        std::list<Actor> vehicles;        // empty ones, newest first
+        std::optional<Farce> farce;
         void bury(Actor&& who, int side);  // 0x4254d2
     };
 
+    struct View {  // where the picture is on the screen, and where the player can walk without moving it
+        int top, height;
+        Rect free;
+    };
+    static constexpr View kGameView{32, 320, {270, 168, 370, 256}};   // HUD bars are above and below (0x40efa7)
+    static constexpr View kTitleView{0, 480, {300, 246, 400, 338}};  // 0x4565aa
+
     Place& load(const std::string& level);
+    void start_demo();
+    uint32_t demo_actions();
+    void tick(uint32_t input);
+    void hush(Actor& a);
     void announce();
+    void play_music(int id);
+    std::optional<Farce> load_farce(const Level& level) const;
+    void start_stage();
+    void update_farce();
+    void draw_farce(Canvas& canvas);
+    bool strike_farce(const Shot& s, int list);
+    enum Role : int { Player = -1, Extra = 0, Boss = 1 };
+    uint32_t direct(Actor& who, Role role, uint32_t action);
+    bool scene_runs() const { return here_->farce && here_->farce->running(); }
+    void puff(uint32_t sequence, int x, int y);
+    void update_debris();
+    enum Shaking : int { Quaking, Rumbling };
+    void shake(int ticks, Shaking kind);
+    void update_shake();
+    void apply_shake();
     void enter(const std::string& level);
     const Rock* use();
     void go_through(const Object& exit);
@@ -85,6 +121,12 @@ private:
     void tint();
     void follow();
     void spawn();
+    void spawn_vehicle(const Object& mark);
+    void step_out(Soldiers::iterator vehicle);
+    Soldiers::iterator board(Soldiers::iterator who);
+    void update_vehicles();
+    void update_engine(Soldier& s);
+    void draw_vehicle(Canvas& canvas, const Soldier& s);
     Squad squad();  // who of the player's side can be hit
     const Actor* find_friend(int id) const;
     void join(Soldiers& from, Soldiers::iterator who, bool turned);
@@ -105,19 +147,23 @@ private:
     void update_blasts(int list);
     void burst(const Shot& s, int list, int x, int y);
     void update_enemies();
-    void fire(const Actor& who, int list, int owner);
-    void launch(const Actor& who, const Launch& from, const Weapon& weapon, int list, int owner);
+    void fire(Actor& who, int list, int owner);
+    void launch(Actor& who, const Launch& from, const Weapon& weapon, int list, int owner);
     void flash(uint32_t sequence, int x, int y);
     void die(Actor& who);  // leaves things behind; the body is up to the caller
     // A sound from a place in the level, as the player hears it (0x426a11).
     void sound_at(int id, int x, int y, int volume = 0, int pitch = 0x1000);
+    struct Heard {
+        int volume = 0, pan = 0, pitch = 0x1000;
+    };
+    Heard hear(int x, int y, int volume, int pitch) const;
     int any_pitch() { return (machine_.random() & 3) * 0x155 + 0x1000; }
     Wind wind() const;
 
-    // The picture's place on the screen; HUD bars are above and below (0x40efa7).
-    static constexpr int kTop = 32, kViewHeight = 320;
     static constexpr int kPlayerId = 0;
 
+    const bool demo_;
+    const View view_;
     Assets& assets_;
     Machine& machine_;
     SoundQueue& sounds_;
@@ -144,10 +190,17 @@ private:
     std::vector<Shot> shots_[2];  // the enemies', the player's
     std::vector<Blast> blasts_[2];
     std::vector<Effect> effects_;
+    std::vector<Shot> debris_;
     uint32_t tick_ = 0;
     int dead_ticks_ = 0;
     uint32_t held_ = 0;
     int camera_x_ = 0, camera_y_ = 0;
+    std::optional<std::pair<int, int>> look_at_;  // the camera shows this place in this tick
+    int shake_ticks_ = 0, shake_x_ = 0, shake_y_ = 0;
+    Shaking shake_ = Quaking;
+    uint32_t shake_handle_ = 0;
+    uint32_t caption_ = 0;  // a sign in the middle of the picture
+    int caption_ticks_ = 0;
     int money_ = 1000;
     int shield_ = 0;       // ticks
     bool master_ = false;  // has the first Master item
@@ -155,6 +208,7 @@ private:
     int pause_ = 0, banner_ = 0;      // ticks before the level starts, and of its announcement
     int jingle_ = -1, music_ = -1;    // sounds waiting for the above
     uint32_t music_handle_ = 0;
+    int music_id_ = -1;
     int fade_ = 0;                    // from black
     int invert_ = 0, solarize_ = 0;   // ticks of coloured sky after some items
 };

@@ -12,10 +12,12 @@ struct Weapon {  // for example 0x481498, the pistol
     int w = 0, h = 0;          // +0x14
     uint32_t flash[2] = {};    // +0x18: muzzle effect, left and right
     uint32_t tail = 0;         // +0x20: left behind at every step
+    uint32_t trail = 0;        // +0x24: smoke left behind now and then
     uint32_t wall_effect = 0;  // +0x2c
     uint32_t smoke = 0;        // +0x44: left behind where it ends
     uint32_t hit_effect[2] = {}, armour_effect[2] = {};  // +0x34, +0x3c
     int sound[2] = {};         // +0x52: fired by the player, by an enemy
+    bool sound_loops = false;  // +0x50 bit 0: one long sound while it fires
     int bounce_sound = 0;      // +0x5a
     int wall_sound = 0, hit_sound[2] = {};  // +0x5b, +0x5e: flesh, vehicle; 0xff: none
     int life = 0;              // +0x60

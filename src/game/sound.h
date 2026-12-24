@@ -9,14 +9,14 @@
 namespace hdk {
 
 struct SoundEvent {
-    enum Kind { Play, Stop, StopAll, Fade, Pitch } kind = Play;
+    enum Kind { Play, Stop, StopAll, Fade, Pitch, Place } kind = Play;
     uint32_t handle = 0;  // names the playing sound in later events
     int id = 0;           // Play: index into the sound list
     bool loop = false;    // Play
     int step = 0;         // Fade: volume change per 40 ms, in 1/100 dB
-    int volume = 0;       // Play: 1/100 dB, 0 is full
-    int pan = 0;          // Play: 1/100 dB; positive quietens the left side
-    int pitch = 0x1000;   // Play, Pitch: speed, 0x1000 is normal
+    int volume = 0;       // Play, Place: 1/100 dB, 0 is full
+    int pan = 0;          // Play, Place: 1/100 dB; positive quietens the left side
+    int pitch = 0x1000;   // Play, Pitch, Place: speed, 0x1000 is normal
 };
 
 class SoundQueue {
@@ -30,6 +30,8 @@ public:
     void stop_all() { events_.push_back({SoundEvent::StopAll}); }
     void fade(uint32_t handle, int step) { events_.push_back({SoundEvent::Fade, handle, 0, false, step}); }
     void set_pitch(uint32_t handle, int pitch) { events_.push_back({SoundEvent::Pitch, handle, 0, false, 0, 0, 0, pitch}); }
+    // For a sound whose source moves.
+    void place(uint32_t handle, int volume, int pan, int pitch) { events_.push_back({SoundEvent::Place, handle, 0, false, 0, volume, pan, pitch}); }
     std::vector<SoundEvent> take() { return std::exchange(events_, {}); }
 
 private:

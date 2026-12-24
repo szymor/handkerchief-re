@@ -223,6 +223,7 @@ public:
     Move state = Move::Stand;     // +0xfc
     uint32_t result = 0;          // +0x100: what happened this tick, see .cpp
     uint32_t hit = 0;             // +0x108
+    uint32_t noise = 0;           // +0x98: the long sound of its weapon
     uint32_t intent = 0;          // +0x10a: actions accepted this tick
     uint32_t effects = 0;         // +0x10c
     Animation anim;

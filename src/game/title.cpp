@@ -141,54 +141,16 @@ void Menu::draw(Canvas& canvas, const Assets& assets, const Machine& machine)
 
 // 0x455548
 Title::Title(Assets& assets, Machine& machine, SoundQueue& sounds, int selected)
-    : assets_(assets), scene_(assets, machine, load_level(find_nocase(assets.root, "System/t0.hdk"))), menu_(selected),
+    : assets_(assets), machine_(machine), play_(assets, machine, sounds, "t0", true), menu_(selected),
       music_(sounds.play(sound::kTitleMusic, true))
 {
     assets_.load_title();
-    // The squad starts at one of two named points.
-    const std::string start = machine.random() ? "0" : "1";
-    for (const Object& o : scene_.level().outs.children)
-        if (const auto name = o.text.find("name"); name != o.text.end() && name->second == start)
-            walker_x_ = o.x, walker_y_ = o.y;
-    machine.random();  // picks the followers, which do not exist yet
-}
-
-// STAND-IN until the soldiers exist (milestone 4). In the original a CZBoss
-// steered by CCtrlDEMO runs right with its squad, and the camera follows it.
-// This invisible point runs at the same 8 pixels per tick and keeps to the
-// ground, but it does not jump, fight or stop.
-void Title::walk()
-{
-    walker_x_ += 8;
-    const Grid& rock = scene_.level().rock;
-    const auto solid = [&](int y) {
-        const int col = walker_x_ >> 2, row = y >> 2;
-        return col >= 0 && row >= 0 && col < int(rock.width) && row < int(rock.height) &&
-               (rock.cells[size_t(row) * rock.width + size_t(col)] & 0x0b);
-    };
-    for (int i = 0; i < 256 && solid(walker_y_); ++i) --walker_y_;
-    for (int i = 0; i < 16 && !solid(walker_y_ + 1) && walker_y_ < scene_.height(); ++i) ++walker_y_;
-}
-
-// 0x411c60 with the free area set at 0x4565aa. The body box is that of CZBoss.
-void Title::follow()
-{
-    const auto axis = [](int camera, int low, int high, int free_low, int free_high, int size, int view) {
-        if (low - camera < free_low) camera = low - free_low;
-        if (high - camera > free_high) camera = high - free_high;
-        return std::clamp(camera, 0, std::max(0, size - view));
-    };
-    camera_x_ = axis(camera_x_, walker_x_ - 12, walker_x_ + 12, 300, 400, scene_.width(), Canvas::kWidth);
-    camera_y_ = axis(camera_y_, walker_y_ - 31, walker_y_ + 1, 246, 338, scene_.height(), Canvas::kHeight);
 }
 
 bool Title::step_scene(Canvas& canvas, SoundQueue& sounds)
 {
-    walk();
-    scene_.update();
-    if (walker_x_ > 0x21fc && fade_ >= 0) fade_ = -1, result_ = DemoEnded;
-    follow();
-    scene_.draw(canvas, camera_x_, camera_y_);
+    play_.step_demo(canvas);
+    if (play_.player().body.x > 0x21fc && fade_ >= 0) fade_ = -1, result_ = DemoEnded;
     const Rect16 logo = assets_.tile_rect(kTitleTile);
     assets_.draw_tile(canvas, kTitleTile, (Canvas::kWidth - logo.w) / 2, 100 - logo.h / 2);
     draw_text_centered(canvas, assets_.exe.resource_string(kCopyrightText), Canvas::kWidth / 2, Canvas::kHeight - 16, 15,
@@ -199,7 +161,10 @@ bool Title::step_scene(Canvas& canvas, SoundQueue& sounds)
         else level_ += 16;
     } else {
         if (music_) sounds.fade(std::exchange(music_, 0), -400);
-        if (level_ <= -256) return false;
+        if (level_ <= -256) {
+            play_.silence();
+            return false;
+        }
         level_ -= 32;
     }
     assets_.palette.clear_offsets();
@@ -219,14 +184,14 @@ Title::Result Title::step(Canvas& canvas, const MenuInput& input, SoundQueue& so
         // Continue and Network open their own screens first. Until those exist
         // they act as if the player had backed out.
         if (chosen_ == 1 || chosen_ == 2) chosen_ = -1;
-        menu_.draw(canvas, assets_, scene_.machine());
+        menu_.draw(canvas, assets_, machine_);
     }
     return Running;
 }
 
 std::array<uint32_t, 6> Title::state() const
 {
-    return {uint32_t(walker_x_), uint32_t(walker_y_), uint32_t(camera_x_), uint32_t(camera_y_), uint32_t(level_),
+    return {uint32_t(play_.player().body.x), uint32_t(play_.enemy_state()), uint32_t(play_.camera_x()), uint32_t(play_.camera_y()), uint32_t(level_),
             uint32_t(menu_.selected() << 8 | (chosen_ + 1) << 4 | (fade_ + 1))};
 }
 

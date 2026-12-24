@@ -1201,10 +1201,12 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
         status |= kThrowReady;
     } else if ((status & kThrowReady) || (intent & kWantBomb)) {
         if (may_throw && throw_bomb(dx)) {
-            if (status & kThrowReady) status |= kThrowHeld;
+            if (status & kThrowReady)
+                status |= kThrowHeld;
+            else
+                did |= 2;  // only these are copied by followers
             r |= kThrowing;
             variant |= 2;
-            did |= 2;
         }
         status &= ~kThrowReady;
     }

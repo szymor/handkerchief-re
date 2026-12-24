@@ -8,7 +8,7 @@ class Machine;
 
 struct ItemDef {  // for example 0x47fac8; found by name in the list at 0x47fcd8
     // +8: what it does, see Play::take.
-    enum Kind { Glucose = 0, Grenades = 1, Bullets = 2, Money = 8, Life = 9, Star = 10, Master = 11, Heat = 12, Cold = 13 };
+    enum Kind { Glucose = 0, Grenades = 1, Bullets = 2, Laser = 3, Flames = 4, Rockets = 5, Money = 8, Life = 9, Star = 10, Master = 11, Heat = 12, Cold = 13 };
     uint32_t look = 0, look_landed = 0;  // frames
     int kind = 0, amount = 0;
     int bounce_sound = 0, take_sound = 0;

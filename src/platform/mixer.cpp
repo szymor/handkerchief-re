@@ -54,6 +54,10 @@ void Mixer::apply(const std::vector<SoundEvent>& events)
             for (Voice& v : voices_)
                 if (is_it(v)) v.speed = e.pitch / 4096.0;
             break;
+        case SoundEvent::Place:
+            for (Voice& v : voices_)
+                if (is_it(v)) v.volume = std::clamp(e.volume, -9999, 0), v.pan = e.pan, v.speed = e.pitch / 4096.0;
+            break;
         }
     }
 }

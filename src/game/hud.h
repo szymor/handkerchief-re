@@ -18,14 +18,14 @@ public:
     explicit Hud(const Assets& assets) : assets_(assets) {}
 
     // The screen in the corner reacts to what happens (message 7, 0x435b9c).
-    enum Mood { Calm = 0, Struck = 1, Lost = 3, Changed = 5 };
+    enum Mood { Calm = 0, Struck = 1, Disturbed = 2, Lost = 3, Changed = 5 };
     void react(Mood mood);
     struct Row {  // the player, then the followers
         const Actor* who = nullptr;
         int ammo = 0, ammo_max = 0;
-        bool grenades = false;
+        int arms = 0;  // the kind of weapon, from 1
     };
-    void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world);
+    void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, bool off = false);  // `off`: during a scene
 
     // What 0x45525d and 0x435ef4 show before a level starts.
     void draw_announcement(Canvas& canvas, const Machine& machine, int world, int part) const;
@@ -41,7 +41,7 @@ private:
     void draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place);
     void draw_bar(Canvas& canvas, const Machine& machine, Bar& bar, int x, int y, int full, int now, int height, int color, int empty, int blink);
     void draw_weapon(Canvas& canvas, uint32_t icon);
-    void draw_screen(Canvas& canvas, const Machine& machine, int money, int world);
+    void draw_screen(Canvas& canvas, const Machine& machine, int money, int world, bool off);
 
     const Assets& assets_;
     Bars bars_[6];

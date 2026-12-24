@@ -25,7 +25,7 @@ void box(Canvas& canvas, int left, int top, int right, int bottom, int color)
 void Hud::react(Mood mood)
 {
     mood_ = mood;
-    mood_ticks_ = mood == Struck ? 2 : mood == Changed ? 50 : 0;
+    mood_ticks_ = mood == Struck ? 2 : mood == Disturbed ? 12 : mood == Changed ? 50 : 0;
 }
 
 WeaponLabel weapon_label(const Exe& exe, int kind)
@@ -34,7 +34,7 @@ WeaponLabel weapon_label(const Exe& exe, int kind)
     return {exe.str(exe.u32(at)), uint8_t(exe.u32(at + 8)), exe.u32(at + 12)};
 }
 
-void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world)
+void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, bool off)
 {
     assets_.draw_tile(canvas, kTopBar, 0, 0);
     int x = 0;
@@ -49,12 +49,12 @@ void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& r
             bars_[i] = {};
     }
     draw_weapon(canvas, weapon_label(assets_.exe, weapon).icon);
-    draw_screen(canvas, machine, money, world);
+    draw_screen(canvas, machine, money, world, off);
 }
 
 void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place)  // 0x434b01, 0x41e6bb
 {
-    constexpr int kHealthy = 0xaa, kGrenades = 0x55, kBullets = 0xb0;
+    constexpr int kHealthy = 0xaa, kAmmo[] = {0, 0x55, 0xb0, 0xbb, 0x54, 0x8b};
     constexpr uint32_t kDead = 0x80fb, kPointer = 0x5817a, kRejoicing = 0x1000800c, kGhost = 0x47f9d0;
     const Actor& a = *row.who;
     const int x = kRowX, y = kRowY + place * 20;
@@ -81,7 +81,7 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
         tile(face, 0x80, 0x12, false, false);
     tile(look, place ? 0x70 : 0x40, 0xf, true, true);
     draw_bar(canvas, machine, bars.health, x + 0x80, y + 2, a.max_health >> 16, a.health >> 16, place ? 5 : 6, color, 0x15, 125);
-    draw_bar(canvas, machine, bars.ammo, x + 0x80, y + 10, row.ammo_max, row.ammo, 3, row.grenades ? kGrenades : kBullets, 0x1f, 25);
+    draw_bar(canvas, machine, bars.ammo, x + 0x80, y + 10, row.ammo_max, row.ammo, 3, kAmmo[row.arms], 0x1f, 25);
 }
 
 void Hud::draw_bar(Canvas& canvas, const Machine& machine, Bar& bar, int x, int y, int full, int now, int height, int color, int empty,
@@ -112,17 +112,22 @@ void Hud::draw_weapon(Canvas& canvas, uint32_t icon)  // 0x435c94
     assets_.draw_tile(canvas, icon, 8, kPanelTop + 0x1c + slide_);
 }
 
-void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int world)  // 0x4357f9
+void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int world, bool off)  // 0x4357f9
 {
     const uint32_t frame = machine.frame;
     const int x = 0x212, y = kPanelTop + 8;
     uint32_t back = frame & 1 ? 0 : 0x173, emblem = kAbove[world];
-    if (noise_ticks_) {
+    if (off) {
+        emblem = 0;
+        back = 0x174;
+        noise_ticks_ = 12;
+    } else if (noise_ticks_) {
         --noise_ticks_;
         emblem = 0;
         back = 0x175 + (frame & 1);
     }
     if (mood_ == Struck && (frame & 1)) back = 0x8177;
+    if (mood_ == Disturbed) back = 0x175 + (frame & 1);
     if (mood_ == Lost) back = 0x175 + (frame & 1), emblem = 0;
     if (mood_ == Changed) back = 0x8174 + (frame >> 1 & 3);
     if (mood_ticks_ && --mood_ticks_ == 0) mood_ = Calm;

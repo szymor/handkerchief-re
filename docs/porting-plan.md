@@ -84,8 +84,6 @@ Checked: on X11, on a bare console in a virtual machine (KMSDRM, keyboard and a
 virtual gamepad), and headless. Not checked: real gamepads, real console hardware.
 
 Left for later milestones, on purpose:
-- The squad on the title screen needs the character code (milestone 4). An
-  invisible stand-in moves the camera meanwhile (`Title::walk`).
 - Continue and Network act as if cancelled until their screens exist.
 - The font is Liberation Sans, not MS Sans Serif, which cannot be shipped.
 
@@ -98,11 +96,11 @@ This is the main risk check: can we match the original's movement and enemies?
 - [x] Weapons, projectiles, damage and effects
 - [x] Ghosts and the squad: followers, bombs that turn enemies, borrowed weapons
 - [x] One enemy type with its behaviour (pistol soldier; also the gunner and the bomber)
-- [ ] Title screen squad in place of the stand-in
+- [x] Title screen squad in place of the stand-in
 - [x] Camera
 - [x] HUD, items, level exit
 - [x] Signs, speech balloons and the pause key
-- [ ] Opening scene of a new game
+- [x] Opening scene of a new game
 - [x] Compare player and camera positions tick by tick with the original
 - [x] The same comparison for enemies and projectiles (those ported so far)
 
@@ -112,9 +110,11 @@ player positions as the original, or each difference is explained.
 So far New Game opens `a0` with the player, the pistol soldiers, the gunner
 and the bombers. The dead leave coins, doors and exits work, and levels keep their
 state when left. `Master0` calls the ghosts, and up to five followers join the player.
-After the player's death the game goes back to the logos. The boss is missing. Other
+After the player's death the game goes back to the logos. The boss appears only in the
+opening scene. The title's squad runs and fights; the flamethrowers, robots, enemy
+squads and vending machines it meets in the original come with milestone 5. Other
 levels can be entered but most of their enemies and machines do not exist yet.
-Vehicles are missing from `Actor::move`.
+Vehicles only do what the opening scene needs.
 
 ### 5. Full single-player game
 - [ ] Remaining enemies, vehicles and bosses

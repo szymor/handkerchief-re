@@ -12,6 +12,8 @@
 //   HDK_RAIN    tick at which the level's `weather` switch is turned on
 //   HDK_PAUSE   "tick": presses the pause key (F1) after that tick
 //   HDK_PLACE   "tick x y": moves the player there after that tick
+//   HDK_TITLE   if set, records the title screen instead of a new game
+//   HDK_RANDOM  position in the random numbers just before the title screen
 //   HDK_PLACE2  the same for a second time, with the followers behind the player
 #include <windows.h>
 #include <stdio.h>
@@ -31,7 +33,8 @@ struct Record {
 struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
     int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile, 3: item, 4: level name,
                                  // 5: follower (list: its place in the row), 6: waiting to join,
-                                 // 7: speech balloon
+                                 // 7: speech balloon, 8: weather and wind, 9: number of drawn frames, and
+                                 // the random position when the title's player decided
     unsigned at;
 };
 enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78, kFollowerSize = 0x130 };
@@ -77,6 +80,8 @@ static void hook(unsigned at, void* to)
 static void* __attribute__((fastcall)) logos(void* self, int edx, int* result, int arg)
 {
     (void)self, (void)edx, (void)arg;
+    const char* random = getenv("HDK_RANDOM");
+    if (random) *(unsigned char*)(0x4aa398 + 0x6c9 * 4) = (unsigned char)atoi(random);
     result[0] = 1, result[1] = -1;
     return result;
 }
@@ -105,6 +110,14 @@ static void* __attribute__((fastcall)) poll(unsigned* self, int edx, int config)
     *self = ((((now & ~*self) << 14) | *self) & (now << 14)) | now;  // as in 0x414c2a
     held = *self;
     return self;
+}
+
+static int demo_random;
+static unsigned __attribute__((fastcall)) (*original_demo)(void*, int, int, int, int);
+static unsigned __attribute__((fastcall)) demo(void* self, int edx, int a, int b, int c)
+{
+    demo_random = *(unsigned char*)(0x4aa398 + 0x6c9 * 4);
+    return original_demo(self, edx, a, b, c);
 }
 
 static void __attribute__((fastcall)) (*original_update)(int*, int, int);
@@ -165,6 +178,7 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     }
     const int* conditions = (const int*)world[0x50 / 4];  // weather, then 12 bytes each: rain, wind, direction
     if (conditions) put(8, 0, (const char*)conditions + 0x9c, 0x34, 0, 0);
+    put(9, 0, (const void*)0x4abec0, 4, &demo_random, 4);
     const char* when = getenv("HDK_RAIN");
     if (when && atoi(when) == tick) {
         int* weather = (int*)(world[0x50 / 4] + 0x9c);
@@ -204,8 +218,15 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     *(int*)(t + 6) = 0x424c06 - (int)(t + 10);
     original_update = (void*)t;
     hook(0x424c01, update);
+    // So does CCtrlDEMO's decision.
+    t = VirtualAlloc(0, 16, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    memcpy(t, (void*)0x45651c, 5);
+    t[5] = 0xe9;
+    *(int*)(t + 6) = 0x456521 - (int)(t + 10);
+    original_demo = (void*)t;
+    hook(0x45651c, demo);
     hook(0x4540c2, logos);
-    hook(0x45613a, title_loop);
+    if (!getenv("HDK_TITLE")) hook(0x45613a, title_loop);
     hook(0x421ec3, limiter);
     hook(0x414c2a, poll);
     return TRUE;

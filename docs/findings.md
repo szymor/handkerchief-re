@@ -284,7 +284,13 @@ Outer loop `0x451399`: logos, title, then the game, and round again.
   OPUS also turns yellow and flashes white at the end (`0x453d70`).
 - The title (`0x455548`) is a real level, `t0`, drawn over the full 640x480. A
   computer-controlled squad (`CZBoss` with `CCtrlDEMO`) starts at the `OUT` point
-  `0` or `1` and runs right. Two random numbers pick the start point and the followers.
+  `0` or `1` and runs right. Two random numbers pick the start point and the followers:
+  the second one, modulo 8, gives two grenadiers (0, 1), three gunners (2), two gunners
+  (3, 4), flamethrowers (5), rockets (6) or lasers (7). All but the last follower are of
+  the stronger kind (`0x480bd8` on).
+- `CCtrlDEMO` (`0x45651c`) refills the health and holds right. Past x 1000 the frame
+  counter works the other keys: bit 5 shoots, 6 is up, 0 and 4 the switch key. Bombs and
+  jumps come at random, 1 in 32 and 1 in 64.
 - When the squad passes x 8700 the title fades out and the logos start again
   after 2 seconds (`0x455d87`).
 - The camera keeps the squad inside x 300-400, y 246-338 (`0x4565aa`).
@@ -298,9 +304,15 @@ Outer loop `0x451399`: logos, title, then the game, and round again.
 
 **Check:** 47 frames into the title (tick 53 of the test input), sky, logo,
 scenery, ground and menu are pixel-identical to the original's captured title
-screen. Only the squad and the text differ. A 200 Hz recording of the original
+screen. Only the text differs. A 200 Hz recording of the original
 under Wine shows the camera moving 8 pixels and the sky 1 pixel in 80 of 81
 frames; the other frame moved twice as far, which is the frame-skip.
+
+Six title recordings (`HDK_TITLE`, `HDK_RANDOM` in `tools/oracle`), one for each kind of
+squad and both starting points, were compared with the port using the recorded random
+position. Player, followers, ammunition, shots and camera are the same for the whole 299
+ticks in two of them. The others agree up to tick 253-267, where the original's vending
+machine stops a bullet or its flamethrower soldiers attack; the port has neither yet.
 
 ### Characters and movement
 Movement is one function, `0x419c4f`, called from the character update `0x418e47`.
@@ -348,7 +360,7 @@ picture is identical in every pixel.
 The seven recordings also match when the port runs alone from the first tick.
 The camera matches in 3192 frames. Two kinds of difference are left:
 
-- The opening scene (ticks 0-590) steers the player by script, which is not ported.
+- These runs start after the opening scene, which has its own check below.
 - In one test the rig put the player inside solid ground. Both versions kill the
   player at the same place, but the recorded state and last floor height differ.
   The original's "cannot die" switch, used for the test, may play a part.
@@ -466,7 +478,9 @@ children, so each function runs for the player and then for each follower (`0x41
   charges 0x20000 per tick up to 0x140000. A soldier that is hit joins at once if there
   is room, else it waits 125 ticks and then becomes an enemy again.
 - **Weapons:** the first follower lends its weapon and ammunition (`0x41e631`,
-  `0x41e67f`). The swap key sends it to the end of the row (`0x41d7d2`), where it
+  `0x41e67f`). The stronger soldiers (definition +0xb8 bit 17) also fire themselves when
+  the one ahead of them did, a few steps later (`0x42fe43`); fully or partly charged bombs
+  are not copied. A laser goes on through people (kind bit 16, `0x428526`). The swap key sends it to the end of the row (`0x41d7d2`), where it
   walks on from the place where it stood.
 - **Harm** goes to the last follower (`0x41cfaa`). A pond hurts the group once per tick:
   the first one hurt sets +0x10c bit 0x20000, which the others copy from their leader.
@@ -508,11 +522,38 @@ to run with only the recorded keys and random position:
 - Placed items (`CGimkItem`) are 16x16 boxes centred on their position and are taken
   like doors are used, before the player moves.
 - Farce scenes and vending machines take random numbers every tick, before the
-  enemies. Until they are ported the random position differs from the original's.
-  In `a0` the burnt house (`0x4444fb`) takes one number, or three when it smokes.
+  enemies. Where they are not ported yet the random position differs from the original's.
 
 Medals (`Medal0`, `Medal1`, kind 6) do nothing but vanish with a sound: no character's
 item handler knows that kind.
+
+### Scenes (`CFarce`)
+An object in `GIMK` that also directs people. Names lead to definitions through the
+list at `0x4862a0`; the first number is the kind of script (0: none). Update `0x4444fb`,
+hit `0x4449c1`. Ported: kind 1, the house in `a0` (`0x44d3a4`, `0x44d4ce`).
+
+- While a scene runs, it replaces what every controller decided (`0x444bca`). Nobody can
+  be harmed and touching an enemy does nothing. The HUD screen shows a test card.
+- The opening: 125 ticks, then the sleeper's balloon; at 175 the ground shakes; at 225
+  the boss drives up, gets out 200 pixels before the house, walks to 80 pixels before it,
+  shoots it, returns, and drives on. The player walks to the left, then right again,
+  shooting, shouts, and 50 ticks later the music and a blinking "GO!" start (`0x444c44`).
+  They start again at every return to the level.
+- A destroyed object explodes every 4 ticks for 64 ticks, each time with four pieces that
+  are shots from `0x482c60` or `0x482cdc` in the list of effects; then it smokes.
+- Shots can hit such objects only while a scene runs, except with ball flag 0x40.
+- Shaking (`0x4245fe`, `0x424539`, `0x4245a9`): offsets from `0x46e3b0` by the world's
+  tick, added to the camera, which follows on from the moved position.
+- The camera can be sent to a place for a tick (message 4, `0x411d1b`).
+
+**Vehicles:** the rider is kept at +0x114 and not drawn. Getting out (`0x43343a`) puts it
+at the vehicle's place and the vehicle into its own list; getting in (action 0x2000000,
+`0x432c96`) needs the two to overlap. It hops by a table of 16 steps (`0x433190`).
+Sheet 9 is sheet 8 mirrored when loaded (flag 0x10 at `0x4518b8`).
+
+**Check:** seven recordings of a new game, one with random keys pressed, were compared
+from the first tick for 607 to 899 ticks: player, enemies, vehicle, boss, camera,
+random position, balloons and the number of shots all agree.
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is

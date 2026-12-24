@@ -1,7 +1,7 @@
 // Start-up logos and the title screen with its menu.
 #pragma once
 #include "game/input.h"
-#include "game/scene.h"
+#include "game/play.h"
 #include "game/sound.h"
 
 namespace hdk {
@@ -49,18 +49,15 @@ public:
 
 private:
     bool step_scene(Canvas& canvas, SoundQueue& sounds);  // 0x455d87
-    void walk();
-    void follow();
 
     Assets& assets_;
-    Scene scene_;
+    Machine& machine_;
+    Play play_;
     Menu menu_;
     uint32_t music_;
     int chosen_ = -1;
     Result result_ = Running;
     int fade_ = 1, level_ = -256;  // direction and palette offset
-    int walker_x_ = 320, walker_y_ = 400;
-    int camera_x_ = 0, camera_y_ = 0;
 };
 
 }  // namespace hdk
