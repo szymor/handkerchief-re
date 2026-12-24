@@ -108,12 +108,10 @@ This is the main risk check: can we match the original's movement and enemies?
 player positions as the original, or each difference is explained.
 
 So far New Game opens `a0` with the player, the pistol soldiers, the gunner
-and the bombers. The dead leave coins, doors and exits work, and levels keep their
-state when left. `Master0` calls the ghosts, and up to five followers join the player.
-After the player's death the game goes back to the logos. The boss appears only in the
-opening scene. The title's squad runs and fights; the vehicles it meets in the original
-came with milestone 5. Other levels can be entered but many of their machines do not
-exist yet.
+and the bombers. The dead leave coins, doors and exits work, and levels remember
+who died. `Master0` calls the ghosts, and up to five followers join the player.
+After the player's death the game goes back to the logos. The title's squad runs and
+fights. Everything else in the other levels came with milestone 5.
 
 ### 5. Full single-player game
 - [x] All eleven soldiers, enemy squads and every way enemies behave
@@ -123,7 +121,8 @@ exist yet.
 - [x] Airships, forts and the like (`CZeppelin`), billboards, small soldiers (`CChibi`) and
   the volunteers (`CZSuprier`, `CZChicken`, `CKeyMan0`)
 - [x] Remaining special enemies (`CStepLR`, `CCntner1`) and the bosses
-- [ ] Remaining scenes, save boxes and shops
+- [x] Remaining scenes, key holes, lamps, save boxes (their menu is part of the next line)
+  and shops (the vending machines)
 - [ ] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`)
 - [ ] Reading the original's save files
 

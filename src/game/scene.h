@@ -105,6 +105,8 @@ public:
     const Object* usable(const Rect& who, bool switched, bool right);
     // Something with a word above it that can be read or used: CMapKey.
     struct Sign {
+        enum Kind { KeyHole = 0, SaveBox = 1, Lamp = 3, MoneyBox = 4, Board = 5 };
+        int kind = Board, cost = 0;
         std::string label;       // shown while the player stands there
         uint8_t label_color = 0;
         Rect rect;
@@ -114,6 +116,7 @@ public:
         bool hidden = false;     // by its switch
     };
     std::optional<Sign> sign(const Object& o);
+    std::map<const Object*, int>& busy() { return busy_; }  // +0x64: ticks until a save box opens; not 0: used
     // A machine that sells things (0x487160 list).
     struct Vending {
         enum Kind { Goods = 0, Lottery = 1, Switch = 2, Glucose = 3 };
@@ -187,6 +190,7 @@ private:
     std::vector<std::string> problems_;
     std::set<const Object*> taken_;
     std::map<const Object*, Sale> sales_;
+    std::map<const Object*, int> busy_;
     Switches switches_;
     std::vector<std::pair<const Object*, bool>> ground_;  // CEarthRock, and whether it is there
     std::vector<std::pair<const Object*, int>> lifts_;    // CEarthFluct, and where it was put into the grid

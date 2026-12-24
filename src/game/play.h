@@ -31,6 +31,8 @@ public:
     // The game ends some time after the player's death, sooner with a button.
     bool over(bool button) const { return dead_ticks_ > (button ? 25 : 250); }
     int money() const { return money_; }
+    // The player has paid at a save box, and it opens now.
+    bool take_save_request() { return std::exchange(wants_to_save_, false); }
     const std::string& level() const { return here_->scene.level().name; }
     const Conditions& conditions() const { return here_->scene.conditions(); }
     size_t items() const { return items_.size(); }
@@ -42,6 +44,17 @@ public:
     int camera_y() const { return camera_y_; }
 
 private:
+    // What a mark in the level knows about those it has placed (CCastMK +0x84). All
+    // that is kept of the living when the player leaves: the mark places them anew.
+    struct Mark {
+        bool placed = false;
+        bool spent = false;       // the leader is gone for good
+        bool on_foot = false;     // the vehicle is
+        bool scenery = false;     // kept as it is
+        bool looked = false;      // since the player came: see Play::spawn
+        int followers = 0;        // left
+    };
+
     // An enemy, a soldier who changes sides or one of the player's followers.
     struct Soldier {
         int id;
@@ -57,6 +70,8 @@ private:
         std::list<Soldier> followers = {};  // of an enemy, in the order they walk
         int shielded = 0, runners = 0;  // +0x124, +0x128: of a boss's vehicle
         bool sent = false;      // a small soldier: goes off alone now (+0x118)
+        const Object* key_hole = nullptr;  // where a key man goes
+        Mark* mark = nullptr;   // of an enemy that leads others or is alone
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -80,11 +95,11 @@ private:
         Soldiers enemies;
         Soldiers waiting;              // turned, but not yet in the player's squad
         std::list<Actor> bodies[2];    // the enemies', the player's; newest first
-        std::set<const Object*> spawned;  // marks that have placed their enemy
+        std::map<const Object*, Mark> marks;
         std::list<Actor> vehicles;        // empty ones, newest first
         std::list<Actor> wrecks;          // newest first
         std::list<Actor> props;           // scenery that falls and rests on the ground
-        std::optional<Farce> farce;
+        std::vector<Farce> farces;  // one of them at most has a script
         void bury(Actor&& who, int side);
         void lay_down(Actor&& who, int side);  // 0x4254d2: `who` may still have to die
     };
@@ -108,11 +123,16 @@ private:
     void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
     void play_music(int id);
-    std::optional<Farce> load_farce(const Level& level) const;
+    std::vector<Farce> load_farces(const Level& level) const;
     void start_stage();
-    void update_farce();
+    void update_farce(Farce& f);
     void draw_farce(Canvas& canvas);
+    void draw_farce(Canvas& canvas, Farce& f);
     bool strike_farce(Shot& s, int list);
+    bool strike_farce(Farce& f, Shot& s, int list);
+    void destroy(Farce& f);
+    void tell(Farce& f);
+    void speak(const Actor& who, uint32_t text, int sound, bool long_one = false, uint32_t tiles = 0x8131, bool in_front = false);
     bool strike_thing(Shot& s);
     bool strike_trap(Trap& t, const Shot& s);
     bool strike_carrier(Carrier& c, const Shot& s);
@@ -137,9 +157,13 @@ private:
     void update_ground();
     void splash_drops();
     void draw_person(Canvas& canvas, const Actor& a);
-    enum Role : int { Player = -1, Extra = 0, Boss = 1 };
+    enum Role : int { Player = -1, Extra = 0, Boss = 1, Second = 2, Bomber = 3, Pilot = 4 };
+    uint32_t direct_robbery(Farce& f, Actor& who, Role role);
+    uint32_t direct_meeting(Farce& f, Actor& who, Role role);
+    uint32_t direct_cage(Farce& f, Actor& who, Role role);
+    Farce* running_scene();
     uint32_t direct(Actor& who, Role role, uint32_t action);
-    bool scene_runs() const { return here_->farce && here_->farce->running(); }
+    bool scene_runs() const { return std::any_of(here_->farces.begin(), here_->farces.end(), [](const Farce& f) { return f.running(); }); }
     void puff(uint32_t sequence, int x, int y);
     void update_debris();
     enum Shaking : int { Quaking, Rumbling };
@@ -208,6 +232,10 @@ private:
     void say(int x, int y, const std::string& text, uint32_t tiles, int ticks, int vx, int vy);
     void draw_balloon(Canvas& canvas, const Effect& e);
     void stand_at(const Object* sign);
+    void use_key(const Object& o, const Scene::Sign& s);
+    void turn_key(const Object& o);
+    void pay(int cost, int x, int y, int top);
+    void update_boxes();
     void leave_tail(const Shot& s);
     void bounce(const Shot& s);
     void smoke_out(const Shot& s);
@@ -245,12 +273,13 @@ private:
     Actor player_;  // or the vehicle the player is in
     std::optional<Actor> rider_;  // the player, while inside one
     Soldiers squad_;  // followers, in the order they walk; the first lends its weapon
-    Soldiers sent_;  // small soldiers on their way to the enemy
+    Soldiers sent_;  // small soldiers on their way to the enemy, key men to a key hole
     int next_id_ = kPlayerId + 1;
     int followers_before_ = 0;
     const Object* sign_ = nullptr;  // which the player stands at
     int sign_ticks_ = 0;  // its label shows for the first 99
     bool sign_read_ = false;
+    bool wants_to_save_ = false;
     bool paused_ = false;
     int paused_frames_ = 0;
     bool swapped_ = false;  // +0x104

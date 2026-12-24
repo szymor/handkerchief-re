@@ -15,6 +15,9 @@
 //   HDK_PAUSE   "tick": presses the pause key (F1) after that tick
 //   HDK_PLACE   "tick x y": moves the player there after that tick
 //   HDK_KEY     tick after which the `skey` switches are set, as if all billboards were shot down
+//   HDK_MONEY   "tick amount": the player has that much money after that tick
+//   HDK_HURT    "tick tick": after those ticks every fourth enemy dies, the next one's first follower does,
+//               and the third changes sides or leaves its vehicle
 //   HDK_BEAT    "tick tick": bosses and their vehicles among the enemies lose all health after those ticks
 //   HDK_TITLE   if set, records the title screen instead of a new game
 //   HDK_RANDOM  position in the random numbers just before the title screen
@@ -168,6 +171,8 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     }
     if (getenv("HDK_KEY") && atoi(getenv("HDK_KEY")) == tick)
         ((void(__attribute__((thiscall)) *)(void*, int))0x441d67)((void*)((const int*)world[0x3c / 4])[0x70 / 4], 2);
+    int paid, money;
+    if (player && getenv("HDK_MONEY") && sscanf(getenv("HDK_MONEY"), "%d %d", &paid, &money) == 2 && paid == tick) player[0x118 / 4] = money;
     int beat[2] = {-1, -1};
     if (getenv("HDK_BEAT")) sscanf(getenv("HDK_BEAT"), "%d %d", &beat[0], &beat[1]);
     if (tick == beat[0] || tick == beat[1]) {
@@ -177,6 +182,18 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
             if (!o) continue;
             const int def = o[0x78 / 4];
             if ((def >= 0x47de90 && def <= 0x47e368) || (def >= 0x483a40 && def <= 0x483f18)) o[0x8c / 4] = 0;
+        }
+    }
+    int hurt[2] = {-1, -1};
+    if (getenv("HDK_HURT")) sscanf(getenv("HDK_HURT"), "%d %d", &hurt[0], &hurt[1]);
+    if (tick == hurt[0] || tick == hurt[1]) {
+        const int* enemies = *(const int**)((const int*)((const int*)world[0x3c / 4])[0x60 / 4])[1];
+        for (int i = 0; i < enemies[2]; ++i) {
+            int* o = ((int**)enemies[1])[i];
+            if (!o) continue;
+            if (i % 4 == 0) o[0x8c / 4] = 0;
+            if (i % 4 == 1 && o[2]) ((int**)o[1])[0][0x8c / 4] = 0;
+            if (i % 4 == 2) o[0x108 / 4] |= o[0x78 / 4] >= 0x483280 && o[0x78 / 4] <= 0x483a40 ? 0x200 : 0x100;
         }
     }
     if (player) memcpy(r.actor, player, kActorSize);
@@ -194,6 +211,12 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     if (player) put_list(5, 0, player);
     if (player && player[0x78 / 4] >= 0x483280 && player[0x78 / 4] <= 0x483a40 && player[0x114 / 4])
         put(11, 0, (const int*)player[0x114 / 4], kActorSize, 0, 0);
+    const int* sides = (const int*)stage[0x60 / 4];
+    const int* friends = sides[2] > 1 ? ((const int**)sides[1])[1] : 0;
+    for (int i = 0; friends && i < friends[2]; ++i) {
+        const int* o = ((const int**)friends[1])[i];
+        if (o && o != player) put(13, i, o, kEnemySize, 0, 0);
+    }
     put_list(10, 0, (const int*)stage[0x54 / 4]);
     put_list(6, 0, (const int*)stage[0x58 / 4]);
     put_list(6, 1, (const int*)stage[0x5c / 4]);

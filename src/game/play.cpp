@@ -28,6 +28,7 @@ struct Kind {
 constexpr uint32_t kFirstBoss = 0x47de90, kLastBoss = kFirstBoss + 5 * 0xf8, kFirstBossVehicle = 0x483a40;
 // Containers and steps are placed like enemies, but they are only scenery that can be shot.
 constexpr std::pair<const char*, uint32_t> kProps[] = {{"CCntner0", 0x47f6e8}, {"CCntner1", 0x47f7e0}, {"CStepLR", 0x47f8d8}};
+constexpr uint32_t kLampBlast = 0x486500;
 constexpr uint32_t kSupplier = 0x47f4f8, kChicken = 0x47f5f0, kKeyMan = 0x47fe28;
 constexpr uint32_t kGhost = 0x47f9d0, kFriendGunner = 0x4807f8, kFriendBomber = 0x480700;
 constexpr uint32_t friend_of(int arms, bool strong) { return kFriendBomber + 0xf8 * uint32_t(arms - 1 + (strong ? 5 : 0)); }
@@ -260,13 +261,27 @@ Play::Place& Play::load(const std::string& level)
         Level l = load_level(find_nocase(assets_.root, "System/" + level + ".hdk"));
         l.name = level;
         place = std::make_unique<Place>(Place{Scene(assets_, machine_, std::move(l)), {}, {}, {}, {}, {}, {}, {}, {}});
-        place->farce = load_farce(place->scene.level());
+        place->farces = load_farces(place->scene.level());
     }
     return *place;
 }
 
 void Play::enter(const std::string& level)  // 0x425fc3
 {
+    for (Soldiers* gone : {&here_->enemies, &here_->waiting}) {  // 0x423e25, 0x446340
+        for (Soldier& s : *gone) {
+            quiet(s.actor);
+            for (Soldier& f : s.followers) quiet(f.actor);
+        }
+        gone->clear();
+    }
+    for (auto& [o, m] : here_->marks) {
+        m.placed = m.placed && (m.spent || m.scenery);
+        m.looked = false;
+    }
+    // The original takes a key man along, who then looks for a key hole that is gone.
+    for (const Soldier& s : sent_)
+        if (const Object* o = s.key_hole) here_->scene.switches().operate(o->text.at("switch"), int8_t(o->num.at("value")));
     const Scene& from = here_->scene;
     for (Actor& a : here_->wrecks) quiet(a);
     quiet_scene();
@@ -275,17 +290,13 @@ void Play::enter(const std::string& level)  // 0x425fc3
     here_ = &next;
     for (auto& list : shots_) list.clear();
     for (auto& list : blasts_) list.clear();
-    for (Soldier& s : here_->enemies) {
-        quiet(s.actor);
-        for (Soldier& f : s.followers) quiet(f.actor);
-    }
     effects_.clear();
     items_.clear();
     debris_.clear();
     loose_blasts_.clear();
     for (Soldier& s : sent_) quiet(s.actor);
     sent_.clear();
-    if (here_->farce) here_->farce->met = false;
+    for (Farce& f : here_->farces) f.met = false;
     sign_ = nullptr;
     sign_ticks_ = 0;
     sign_read_ = false;
@@ -337,29 +348,34 @@ void Play::Place::lay_down(Actor&& who, int side)
 void Play::spawn()
 {
     for (const Object& m : here_->scene.level().enemies.children) {
-        if (here_->spawned.count(&m) || !here_->scene.condition(uint32_t(m.num.at("a")), m.text.at("name"))) continue;
         const uint32_t flags = uint32_t(m.num.at("flags"));
-        // Those are for the game over a network, or until nobody is left waiting.
-        if ((flags & 0xc0) && !((flags & 0x80000000) && here_->waiting.empty() && here_->vehicles.empty())) continue;
-        here_->spawned.insert(&m);
+        const auto [known, first] = here_->marks.try_emplace(&m);
+        Mark& mark = known->second;
+        if (first) {
+            // As many followers as the mark says, or as usual in this world.
+            mark.followers = m.num.at("count") ? m.num.at("count") : int(assets_.exe.u32(kUsualFollowers + 4 * uint32_t(world())));
+            mark.spent = flags & 0xc0;  // only for the game over a network
+        }
+        // Some come again, if nobody waits and no empty vehicle is left.
+        if ((flags & 0x80000000) && !mark.looked && here_->waiting.empty() && here_->vehicles.empty()) mark.placed = mark.spent = mark.on_foot = false;
+        if (mark.placed || mark.spent || !here_->scene.condition(uint32_t(m.num.at("a")), m.text.at("name"))) continue;
+        mark.placed = mark.looked = true;
         const int role = int(flags >> 24 & 15);
-        if (role && !here_->farce) continue;  // that scene is not ported yet
         if (const auto prop = std::find_if(std::begin(kProps), std::end(kProps), [&](const auto& p) { return m.text.at("leader") == p.first; });
             prop != std::end(kProps)) {
+            mark.scenery = true;
             Actor& a = here_->props.emplace_back(motions_, prop->second, m.x, m.y);
             a.right = flags & 1;
             a.anim.select(motions_, a.right, false);
             continue;
         }
         const Kind* const kind = kind_named(m.text.at("leader"));
-        const Vehicle* const vehicle = vehicle_named(m.text.at("vehicle"));
+        const Vehicle* const vehicle = mark.on_foot ? nullptr : vehicle_named(m.text.at("vehicle"));
         const bool empty = vehicle && m.text.at("leader") == "NULL";
-        if (!vehicle && m.text.at("vehicle") != "NULL") continue;
+        if (!vehicle && !mark.on_foot && m.text.at("vehicle") != "NULL") continue;
         const auto control = std::find_if(std::begin(kControls), std::end(kControls),
                                           [&](const auto& c) { return m.text.at("controller") == c.first; });
         if ((!kind && !empty) || control == std::end(kControls)) continue;
-        // As many followers as the mark says, or as usual in this world.
-        const int count = m.num.at("count") ? m.num.at("count") : int(assets_.exe.u32(kUsualFollowers + 4 * uint32_t(world())));
         const PostControl c(control->second, post_of(m));
         // 0x445fea: the mark can stand on moving ground.
         const auto height = flags & 0x20 ? here_->scene.switches().height(m.text.at("name")) : std::nullopt;
@@ -393,7 +409,7 @@ void Play::spawn()
         };
         recruit(here_->enemies, *kind, flags & 2);
         if (const Kind* const second = kind_named(m.text.at("follower")))
-            for (int i = 0; i < count; ++i) recruit(here_->enemies.back().followers, *second, flags & 8);
+            for (int i = 0; i < mark.followers; ++i) recruit(here_->enemies.back().followers, *second, flags & 8);
         if (vehicle) {
             Soldier& s = here_->enemies.back();
             s.rider.emplace(std::exchange(s.actor, place(vehicle->def)));
@@ -401,6 +417,9 @@ void Play::spawn()
             if (is_boss_vehicle(s.actor)) s.shielded = 125, s.runners = world();  // 0x433c73
         }
         here_->enemies.back().role = role;
+        here_->enemies.back().mark = &mark;
+        if ((flags & 2) || ((flags & 8) && !here_->enemies.back().followers.empty())) mark.spent = true;  // they come once
+        if (vehicle && (flags & 4)) mark.on_foot = true;
         muster(here_->enemies.back());
         if ((kind->def == kGhost || kind->def == kKeyMan) && m.text.count("message")) {  // CCastMKsp, 0x44691e
             Soldier& s = here_->enemies.back();
@@ -506,6 +525,8 @@ void Play::step_out(Soldiers::iterator v)
     if (v->rider) {
         const auto who = here_->enemies.insert(v, {v->id, std::move(*v->rider), v->control, v->ammo, v->ammo_max, 0, {}, 0, 0, {}, v->role});
         who->followers = std::move(v->followers);
+        who->mark = v->mark;
+        if (who->mark) who->mark->on_foot = true;
         park(std::move(a), who->actor, who->followers);
         muster(*who);
     } else {
@@ -860,6 +881,7 @@ Play::Soldiers::iterator Play::turn(Soldiers::iterator leader, Soldiers::iterato
 {
     Soldiers& row = leader->followers;
     Soldiers* from = &row;
+    if (who != leader && leader->mark) --leader->mark->followers;
     if (who == leader) {
         Actor& a = who->actor;
         if (!row.empty() && (a.def().traits & kStrong) && !(a.hit & 0x200)) {
@@ -868,8 +890,11 @@ Play::Soldiers::iterator Play::turn(Soldiers::iterator leader, Soldiers::iterato
             return turn(leader, std::prev(row.end()));
         }
         from = &here_->enemies;
+        Mark* const mark = std::exchange(who->mark, nullptr);
+        if (mark) mark->spent = true;
         if (!row.empty()) {
             const auto heir = row.begin();
+            heir->mark = mark;
             here_->enemies.splice(leader, row, heir);
             heir->followers = std::move(row);
             row.clear();
@@ -1065,13 +1090,19 @@ void Play::update_sent()
             return action;
         }));
         splash(a);
-        a.status = (a.status & ~0x200u) | 0x101;
+        a.status &= ~0x200u;
+        if (!s->key_hole) a.status |= 0x101;
+        if (s->control.arrived) turn_key(*s->key_hole);
         if (!a.health) {
             die(a);
             sent_.erase(s);
             continue;
         }
         finish_tick(a, stood, 1);
+        if (s->control.leaves) {
+            quiet(a);
+            sent_.erase(s);
+        }
     }
 }
 
@@ -1134,8 +1165,8 @@ void Play::draw_balloon(Canvas& canvas, const Effect& e)  // 0x44824c
     draw_speech(canvas, e.text, e.x + dx, e.y + (height - speech_size(e.text).height - 16) / 2 - height + 1 + dy, kSpeechColor);
 }
 
-// 0x44714c: pressing the switch key at a sign shows its message, once until the
-// player walks away. Not included: what else such things do (saving, keys).
+// 0x44714c: the switch key uses what the player stands at, and shows its message,
+// once until the player walks away.
 void Play::stand_at(const Object* o)
 {
     if (o != sign_) sign_ticks_ = 0, sign_read_ = false;
@@ -1145,11 +1176,68 @@ void Play::stand_at(const Object* o)
         sign_ticks_ = std::min(sign_ticks_ + 1, 100);
         return;
     }
-    if (std::exchange(sign_read_, true)) return;
     const auto s = here_->scene.sign(*o);
-    if (!s || !s->message) return;
+    if (s) use_key(*o, *s);
+    if (std::exchange(sign_read_, true) || !s || !s->message) return;
     say(s->balloon_x, s->balloon_y, assets_.exe.resource_string(s->message), s->balloon_tiles, 150, 0, -0x5555);
     sounds_.play(0x51);
+}
+
+void Play::use_key(const Object& o, const Scene::Sign& s)
+{
+    using Sign = Scene::Sign;
+    if (s.hidden) return;
+    if (s.kind == Sign::KeyHole) {
+        const auto who = std::find_if(squad_.begin(), squad_.end(), [](const Soldier& f) { return f.actor.def().va == kKeyMan; });
+        if (who == squad_.end()) return sound_at(0x3c, o.x, o.y);
+        Post there;
+        there.x = o.x, there.y = o.y;
+        who->control = PostControl(PostControl::Errand, there);
+        who->key_hole = &o;
+        sent_.splice(sent_.end(), squad_, who);
+        arm();
+        return sound_at(0x3f, o.x, o.y);
+    }
+    if (s.kind != Sign::SaveBox && s.kind != Sign::Lamp) return;
+    int& busy = here_->scene.busy()[&o];
+    if (busy) return;
+    if (money_ < s.cost) {
+        if (s.kind != Sign::Lamp) return sound_at(0x3c, o.x, o.y);
+        Shot burst;  // it goes on all the same, but not without a bang
+        burst.weapon = armoury_.blast(kLampBlast);
+        loose_blasts_.emplace_back(motions_, burst, (s.rect.left + s.rect.right) / 2, (s.rect.top + s.rect.bottom) / 2 + 16);
+        turn_key(o);
+        return sound_at(0x1c, o.x, o.y);
+    }
+    busy = 25;
+    sign_ticks_ = 100;
+    turn_key(o);
+    if (s.cost) pay(s.cost, o.x, o.y, s.rect.top - 8);
+    else sound_at(0x3f, o.x, o.y);
+}
+
+void Play::turn_key(const Object& o)  // 0x4477d6
+{
+    if (o.text.at("switch") == "NULL") return;
+    sound_at(0x32, o.x, o.y);
+    here_->scene.switches().operate(o.text.at("switch"), int8_t(o.num.at("value")));
+}
+
+void Play::pay(int cost, int x, int y, int top)
+{
+    money_ -= cost;
+    sound_at(0x38, x, y);
+    Effect e{x + (machine_.random() >> 6), top, {}, 0};
+    e.text = std::to_string(cost);
+    e.price = e.behind = true;
+    e.ticks = 13;
+    effects_.push_back(std::move(e));
+}
+
+void Play::update_boxes()  // 0x446f48
+{
+    for (auto& [o, ticks] : here_->scene.busy())
+        if (ticks && here_->scene.sign(*o)->kind == Scene::Sign::SaveBox && --ticks == 0) wants_to_save_ = true;
 }
 
 void Play::update_effects()
@@ -1337,14 +1425,8 @@ void Play::buy(const Object& machine)
     const int cost = v->price * int(assets_.exe.u32(kPriceByWorld + 4 * uint32_t(world)));
     if (cost) {
         if (money_ < cost) return sound_at(0x3c, machine.x, machine.y);
-        money_ -= cost;
         sale.shown = kLabelTicks;
-        sound_at(0x38, machine.x, machine.y);
-        Effect e{machine.x + (machine_.random() >> 6), v->rect.top, {}, 0};
-        e.text = std::to_string(cost);
-        e.price = e.behind = true;
-        e.ticks = 13;
-        effects_.push_back(std::move(e));
+        pay(cost, machine.x, machine.y, v->rect.top);
     }
     ++sale.sold;
     if (!sale.lit) sale.lit = 12;
@@ -1749,6 +1831,7 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
             die(a);
             here_->bury(std::move(a), 0);
             row.erase(s);
+            if (leader->mark) --leader->mark->followers;
             muster(*leader);
             continue;
         }
@@ -1848,6 +1931,7 @@ void Play::update_enemies()
         splash(a);
         if (a.hit & 0x80000000) {  // it has left for good
             quiet(a);
+            if (e->mark) e->mark->spent = e->mark->on_foot = true;  // 0x446633
             here_->enemies.erase(e);
             if (at != here_->enemies.end()) ++at;  // the original skips the next one in this tick
             continue;
@@ -1856,6 +1940,7 @@ void Play::update_enemies()
         fire(a, 0, vehicle ? -1 : e->id);  // even if it was shot dead; a driver never learns of hits
         if (!a.health && vehicle) {
             if (e->rider) {  // 0x4252c3
+                if (e->mark) e->mark->on_foot = true;
                 const Actor lost = std::exchange(a, std::move(*e->rider));
                 e->rider.reset();
                 climb_out(lost, a, e->followers);
@@ -1870,6 +1955,7 @@ void Play::update_enemies()
         }
         if (!a.health && ghost) a.health = a.max_health;  // 0x43951a
         if (!a.health) {
+            if (e->mark) e->mark->spent = true;  // 0x446464
             for (Soldier& f : e->followers) {  // 0x419926
                 f.actor.health = 0;
                 f.actor.bearer = nullptr;
@@ -1914,10 +2000,12 @@ void Play::update_enemies()
         }
         if (!e->followers.empty()) update_followers(e, &a);
         if (!welcome(a)) continue;  // 0x42e548
-        if (e->followers.empty())
+        if (e->followers.empty()) {
+            if (Mark* const mark = std::exchange(e->mark, nullptr)) mark->spent = true;
             join(here_->enemies, e, true);
-        else
+        } else {
             join(here_->waiting, turn(e, e), true);
+        }
     }
 }
 
@@ -2005,12 +2093,14 @@ void Play::tick(uint32_t input)  // 0x424c01
     ++tick_;
     if (caption_ticks_) --caption_ticks_;
     here_->scene.update();
+    spawn();  // before anything that could throw a switch
     rain_front_.update(here_->scene.conditions(), machine_);
     rain_back_.update(here_->scene.conditions(), machine_);
     update_ground();
+    update_boxes();
     update_vending();  // the scene stands last in every level that has one
     update_traps();
-    update_farce();
+    for (Farce& f : here_->farces) update_farce(f);
     update_effects();
     std::erase_if(loose_blasts_, [&](Blast& b) {  // 0x416f82
         burn(b, b.weapon->blast_at != 4, b.weapon->blast_at != 2);
@@ -2022,7 +2112,6 @@ void Play::tick(uint32_t input)  // 0x424c01
     update_waiting();
     update_props();
     update_wrecks();
-    spawn();
     splash_drops();
     for (int list : {0, 1}) {
         update_bodies(list);

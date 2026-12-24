@@ -327,6 +327,8 @@ std::optional<Scene::Sign> Scene::sign(const Object& o)
     if (!def) return {};
     const Exe& exe = assets_.exe;
     Sign s;
+    s.kind = int(exe.u32(def));
+    s.cost = int(exe.u32(def + 8));
     const uint32_t label = exe.u32(def + 12);
     s.label = exe.str(exe.u32(label));
     s.label_color = uint8_t(exe.u32(label + 8));

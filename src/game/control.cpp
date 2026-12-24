@@ -195,6 +195,19 @@ uint32_t PostControl::sent(const Actor& self, uint32_t now, Machine& machine)  /
     return out;
 }
 
+// Straight to the post, whatever is in the way; after 30 seconds it gives up.
+uint32_t PostControl::errand(const Actor& self)  // 0x442f82, 0x4431db
+{
+    const int x = self.body.x, y = self.body.y, away = std::abs(x - post_.x);
+    uint32_t out = 0;
+    if (x != post_.x) out = walk(x < post_.x);
+    if (y != post_.y) out |= post_.y < y ? kUp : kDown;
+    if (away > 48) out |= kJump;
+    arrived = away < 8;
+    leaves = arrived || ++run_ticks_ > 750;
+    return out;
+}
+
 uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine)
 {
     voice_ = Silent;
@@ -218,6 +231,7 @@ uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, con
         break;
     case Runs: out = run(self, can, targets, tick, machine); break;
     case Sent: return sent(self, now, machine);
+    case Errand: return errand(self);
     case None: return 0;
     }
     last_x = self.body.x;

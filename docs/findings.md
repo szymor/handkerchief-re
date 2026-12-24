@@ -482,6 +482,15 @@ while the level's `weather` switch is on. Two recordings with that switch forced
   the player stands at one, its word ("CLICK!") shows for 99 ticks (`0x446e4d`). The
   switch key opens its message, once until the player walks away (`0x44714c`). Standing
   at one also keeps the switch key from swapping followers.
+- **Key holes** (`mkey0`, type 0) need a key man in the row. The first one leaves it and walks
+  straight there (`CCtrlMapKey`, `0x4431db`), sets the switch when he is less than 8 pixels away
+  and disappears; after 750 ticks he gives up. If the player leaves the level meanwhile, the
+  original takes him along with a pointer to a key hole that is gone. The port turns the key at once.
+- **Save boxes** (`mSave`, type 1) cost 1050. 25 ticks later message 2 opens the menu (`0x446f48`).
+- **Lamps** (`mLamp`, type 3) cost 1050 too, once, and set their switch. Whoever cannot pay gets an
+  explosion (`0x486500`), and the switch is set all the same.
+- **Check:** a key man's walk and use, a save box without and with money, and a lamp without and
+  with money agree with the original in every tick (up to the menu, which stops the recording).
 - **Messages** are string resources, found by name in the table at `0x486530`; colours are
   in `0x486608`. `%s` stands for the name of a key.
 - **Balloons** (`CSpBalSMOKE`, `0x447c2b`, drawn by `0x44824c`) are built from ten 16-pixel
@@ -580,7 +589,9 @@ other types come from the code alone.
 ### Scenes (`CFarce`)
 An object in `GIMK` that also directs people. Names lead to definitions through the
 list at `0x4862a0`; the first number is the kind of script (0: none). Update `0x4444fb`,
-hit `0x4449c1`. Ported: kind 1, the house in `a0` (`0x44d3a4`, `0x44d4ce`).
+hit `0x4449c1`. Only four levels have one: `a0` (kind 1, `0x44d3a4`, director `0x44d4ce`),
+`b0` (kind 2, `0x44d722`, `0x44d891`), `C0` (kind 3, `0x44dbfa`, `0x44dd56`, and a second object
+without a script) and `D0` (kind 4, `0x44e121`, `0x44e1ec`).
 
 - While a scene runs, it replaces what every controller decided (`0x444bca`). Nobody can
   be harmed and touching an enemy does nothing. The HUD screen shows a test card.
@@ -589,12 +600,23 @@ hit `0x4449c1`. Ported: kind 1, the house in `a0` (`0x44d3a4`, `0x44d4ce`).
   shoots it, returns, and drives on. The player walks to the left, then right again,
   shooting, shouts, and 50 ticks later the music and a blinking "GO!" start (`0x444c44`).
   They start again at every return to the level.
+- The other people of a scene have a role in bits 24-27 of their mark's flags. In `b0` and `C0`
+  1 is the boss and 2 its companion; in `D0` 1 is the boss, 2 the hen, 3 the bomber and 4 the boss
+  in its vehicle. A scene calls them by setting the switches `mkey0` to `mkey2`.
+- They shout balloons of 75 or 150 ticks (`0x42b16e`), 40 pixels above themselves.
+- The cage in `D0` has a picture for each step (`0x4941e8` + 0x30 per step).
 - A destroyed object explodes every 4 ticks for 64 ticks, each time with four pieces that
   are shots from `0x482c60` or `0x482cdc` in the list of effects; then it smokes.
 - Shots can hit such objects only while a scene runs, except with ball flag 0x40.
 - Shaking (`0x4245fe`, `0x424539`, `0x4245a9`): offsets from `0x46e3b0` by the world's
   tick, added to the camera, which follows on from the moved position.
 - The camera can be sent to a place for a tick (message 4, `0x411d1b`).
+
+**Check:** `b0`, `C0` and `D0` were recorded from their first tick for 1,500 ticks without a key,
+and for 1,700 with random keys after the scene and the bosses beaten. Player, enemies,
+followers, shots and level random position agree. The camera differs only while it shakes, since
+the recorder reads it before the shaking is added. Left are the width of balloons (the font) and
+the other random position.
 
 **Vehicles:** the rider is kept at +0x114 and not drawn. Getting out (`0x43343a`) puts it
 at the vehicle's place and the vehicle into its own list; getting in (action 0x2000000,
@@ -678,7 +700,7 @@ shots, camera and both random positions, also in heavy rain (two of 899 ticks). 
 them (`H1`) only the level random position differs, since airships use it. The camera
 stands up to 8 pixels off for a while after the player is put somewhere (up to 279 ticks),
 because the test moves the player at another point of the tick. The
-others were settled by the next section, except one that starts with the boss's scene in `b0`. The rain's look comes from the code; it was not compared with a
+others were settled by the next section and by the scene in `b0`. The rain's look comes from the code; it was not compared with a
 captured picture.
 
 ### Airships and forts (`CZeppelin`), billboards
@@ -739,7 +761,14 @@ last billboard of a level.
   sets 0xc0 at +0x108. The place is marked in the player's trail (`0x417e75`), and each
   follower appears there when it reaches that mark (`0x41a0b0`). Checked with four
   followers going through a door: 808 ticks, no difference.
-- Levels left behind keep their enemies and taken items. Weather goes on.
+- Levels left behind keep the dead, empty vehicles, scenery and taken items. Weather goes on.
+- The living are not kept (`0x423e25`). Each mark only remembers whether its leader and its vehicle
+  are gone and how many followers are left (`0x446340`, +0x84 and +0x88), and places the rest
+  anew at the start when the player returns. Followers whose leader is gone do not come back; one
+  that took over from it does not either. Marks with bits 1 or 3 of the flags place
+  theirs only once, bit 2 is the same for the vehicle. **Check:** three levels (`D0_J`, `E0`, `D0_I`)
+  were left and entered again after leaders and followers had died, changed sides or got out
+  of vehicles: 400 ticks each, no difference.
 - The first visit to each part of a world's day (`0x45525d`; the digit in the level's
   name) is announced: 75 ticks of black, 50 of them with the text, a jingle (0x5f or
   0x5d), then music (0x68 or 0x65, none in some levels) and a fade from black (`0x43d4ff`).
@@ -782,12 +811,10 @@ beaten at ticks 300 and 420) agree in the player, enemies, shots, items and leve
 The 13 also agree in the enemies' followers, which older recordings do not contain. In most of
 the 14 no boss appears, because the billboards still stand. Left are:
 - extra or missing app random numbers (they only choose pictures and pitches) in six of the 13,
-- the state of steps and containers in the very first tick,
 - the camera in the first ticks, and a constant offset in `I2` that comes from placing the player.
 
 Not compared with the original: the look of the screen flash, the panel's screen and the second
-flash. The recording in `b0` (with rain) disagrees from its first tick, probably because a
-scene that is not ported yet runs there.
+flash.
 
 ### HUD
 - Built at `0x454261`. The bar above is sheet 10 tile 5; the panel is tiles 1, 2 and 4

@@ -26,8 +26,9 @@ class PostControl {
 public:
     // Stay near the post, patrol, hunt, stand and shoot, keep away, one or the
     // other of Area and Escape by turns or by being a vehicle, do nothing.
-    // The last two are for small soldiers: dropped off by a carrier, sent off by the player.
-    enum Kind { Area, Earth, Chase, Guard, Escape, AreaEscape, VehicleArea, None, Runs, Sent };
+    // Runs and Sent are for small soldiers: dropped off by a carrier, sent off by the
+    // player. Errand is a key man on the way to a key hole.
+    enum Kind { Area, Earth, Chase, Guard, Escape, AreaEscape, VehicleArea, None, Runs, Sent, Errand };
     enum Voice { Silent, Alert, Idle };
 
     PostControl(Kind kind, const Post& post) : kind_(kind), post_(post) {}
@@ -37,6 +38,7 @@ public:
     Voice voice() const { return voice_; }
     void start_run(const Actor& self, int ticks, Machine& machine);  // Runs, Sent
     bool gives_up = false;  // it dies now
+    bool arrived = false, leaves = false;  // Errand: is at the post; goes away now
     // Its bullet struck someone (0x420ab7): stand still for a second.
     void on_target_hit() { if (kind_ == Area || kind_ >= Escape) hold = 25; }
 
@@ -58,6 +60,7 @@ private:
     uint32_t chase(const Actor&, uint32_t can, const Sight&, uint32_t tick, Machine&);
     uint32_t run(const Actor&, uint32_t can, const Squad&, uint32_t tick, Machine&);
     uint32_t sent(const Actor&, uint32_t now, Machine&);
+    uint32_t errand(const Actor&);
     void speak(Voice v, bool now) { if (now) voice_ = v; }
 
     Kind kind_;
