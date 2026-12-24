@@ -167,12 +167,17 @@ const Object* Scene::usable(const Rect& who, bool switched, bool right)
         if ((flags & 0x10000) && !switched) return false;       // a door
         if ((flags & 0x60000) && right == bool(flags & 0x20000)) return false;
         const std::optional<Sign> s = o.cls == "CMapKey" ? sign(o) : std::nullopt;
+        const std::optional<Vending> v = o.cls == "CVending" ? vending(o) : std::nullopt;
         const Rect r = s            ? s->rect
+                       : v          ? v->rect
                        : o.has_rect ? Rect{o.x + o.rect[2], o.y + o.rect[3], o.x + o.rect[2] + o.rect[0], o.y + o.rect[3] + o.rect[1]}
                                     : Rect{o.x - 8, o.y - 8, o.x + 8, o.y + 8};
         return r.left < who.right && who.left < r.right && r.top < who.bottom && who.top < r.bottom;
     };
     const auto search = [&](const auto& self, const Object& o) -> const Object* {
+        const auto sale = sales_.find(&o);
+        if (sale != sales_.end()) sale->second.near = fits(o);
+        if (sale != sales_.end() ? sale->second.near : false) return &o;
         if ((o.cls == "CExit" || o.cls == "CMapKey" || (o.cls == "CGimkItem" && !taken_.count(&o))) && fits(o)) return &o;
         for (const Object& c : o.children)
             if (const Object* found = self(self, c)) return found;
@@ -180,6 +185,29 @@ const Object* Scene::usable(const Rect& who, bool switched, bool right)
     };
     const Object* found = search(search, level_.gimk);
     return found ? found : search(search, level_.exits);
+}
+
+std::optional<Scene::Vending> Scene::vending(const Object& o)
+{
+    const uint32_t def = definition(o, kVendingDefs);
+    if (!def) return {};
+    const Exe& exe = assets_.exe;
+    Vending v;
+    v.kind = int16_t(exe.u32(def));
+    v.price = int16_t(exe.u32(def) >> 16);
+    v.item = exe.u32(def + 4);
+    const uint32_t label = exe.u32(def + 16);
+    v.label = exe.str(exe.u32(label));
+    v.label_color = uint8_t(exe.u32(label + 8));
+    bool first = true;
+    for (const Tile& t : frame_at(exe.u32(def + 8))) {  // 0x44a5e5: its picture less 8 pixels at every edge
+        const Rect16 size = assets_.tile_rect(t.id);
+        const Rect r{o.x + t.dx, o.y + t.dy, o.x + t.dx + size.w, o.y + t.dy + size.h};
+        v.rect = first ? r : Rect{std::min(v.rect.left, r.left), std::min(v.rect.top, r.top), std::max(v.rect.right, r.right), std::max(v.rect.bottom, r.bottom)};
+        first = false;
+    }
+    v.rect = {v.rect.left + 8, v.rect.top + 8, v.rect.right - 8, v.rect.bottom - 8};
+    return v;
 }
 
 uint32_t Scene::item_definition(const Object& item) { return definition(item, kItemDefs); }
@@ -294,6 +322,7 @@ void Scene::prepare(const Object& o)
 {
     look(o);
     if (o.cls == "CPond") definition(o, kPondDefs);
+    if (o.cls == "CVending" && vending(o)) sales_[&o];
     for (const Object& c : o.children) prepare(c);
 }
 
@@ -376,8 +405,10 @@ Scene::Look Scene::look(const Object& o)
         indirect(kTrapDefs, 0x18);
         state(kState1);
     } else if (o.cls == "CVending") {  // 0x44a635
-        indirect(kVendingDefs, 8);
-        state(kState1);
+        const auto sale = sales_.find(&o);
+        const bool lit = sale != sales_.end() && sale->second.lit;
+        indirect(kVendingDefs, lit ? 12 : 8);
+        state(lit ? kState3 : kState1);
     } else if (o.cls == "CZeppelin") {  // 0x44c13e
         indirect(kZeppelinDefs, 0x18);
     }

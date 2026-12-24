@@ -310,9 +310,9 @@ frames; the other frame moved twice as far, which is the frame-skip.
 
 Six title recordings (`HDK_TITLE`, `HDK_RANDOM` in `tools/oracle`), one for each kind of
 squad and both starting points, were compared with the port using the recorded random
-position. Player, followers, ammunition, shots and camera are the same for the whole 299
-ticks in two of them. The others agree up to tick 253-267, where the original's vending
-machine stops a bullet or its flamethrower soldiers attack; the port has neither yet.
+position. Player, followers, ammunition, shots, camera and random position are the same
+for all 299 ticks of the four short ones. The two long ones agree up to tick 497, where
+shots of a soldier in a robot hit the squad; the port has no robots yet.
 
 ### Characters and movement
 Movement is one function, `0x419c4f`, called from the character update `0x418e47`.
@@ -415,6 +415,33 @@ right, and the rectangle (width, height, offset) is what it sees.
 | `CCtrlArea` | `0x420c40` | Approaches a seen target, else returns to its post. Stands still for 25 ticks after its bullet hits (`0x420ab7`) |
 | `CCtrlEarth` | `0x41f917` | Walks up and down on a timer, shoots without looking |
 | `CCtrlChase` | `0x420519` | Like Earth, but turns to a seen target half of the time |
+| `CCtrlDefn` | `0x41fcf8` | Guards its post: turns to a target, steps back from a near one |
+| `CCtrlEscape` | `0x421032` | Runs from the target |
+| `CCtrlAreaEsc` | | Area and Escape in turn, 256 ticks each |
+| `CCtrlVA_HE` | | Area in a vehicle, Escape on foot |
+
+A controller that notices or loses its target shouts (message 0xb; sounds 0x43, or 0x44
+and 0x45). This takes two of the random numbers that are also used for pictures.
+
+**Soldiers** are one class with eleven definitions, 0xf8 bytes each from `0x47ea50`: the
+pistol soldier, then bomber, gunner, laser, flamethrower and bazooka, first the ordinary
+(`CA`) and then the stronger (`CB`) ones. They carry 64, 96 and 192 rounds, but as enemies
+never run out. Bombers keep 180 pixels away, lasers and bazookas 100, the others 80.
+
+**Enemy squads** (`0x43dd53`): a marker can give its leader `count` followers of the class
+`follower`. They walk and fire like the player's followers (`0x4196af`).
+- All harm goes to the last follower (`0x41cbcf`). If the leader still dies first, the
+  followers die with it, without a sound or items (`0x419926`).
+- A shot tests the leader, then its followers, and hits only the first it touches.
+- A follower that changes sides leaves the squad (`0x42e0ab`). If the leader does, the
+  first follower takes over the rest and the orders. A strong leader stays and gives up
+  its last follower instead.
+- Marker flags: bit 1 the leader and bit 3 the followers wait for the player from the
+  start; bit 2 the vehicle does.
+
+**Sounds and smoke of characters** (end of `0x418e47`, `0x42dbc1`): footsteps loop while
+walking (0x25, in heavy rain 0x24 with splashes), poison and cold loop 0x20 and give off
+smoke (`0x41e820`), and touching an enemy loops 0x18.
 
 Enemies move and shoot in the whole level, not only near the player. Only `Chase`
 uses the level's random numbers (`0x424881`); other random picks only affect sounds.
@@ -521,11 +548,27 @@ to run with only the recorded keys and random position:
   (`0x439af8`).
 - Placed items (`CGimkItem`) are 16x16 boxes centred on their position and are taken
   like doors are used, before the player moves.
-- Farce scenes and vending machines take random numbers every tick, before the
-  enemies. Where they are not ported yet the random position differs from the original's.
+- Farce scenes take random numbers every tick, before the enemies. Where they are not
+  ported yet the random position differs from the original's.
 
 Medals (`Medal0`, `Medal1`, kind 6) do nothing but vanish with a sound: no character's
 item handler knows that kind.
+
+### Vending machines (`CVending`)
+- A definition (list `0x487160`) is {type, price, item, picture, lit picture, label}. Its
+  box is the picture less 8 pixels at every edge. The price is multiplied by a factor for
+  the world, 1 or 2 (`0x489950`).
+- Standing there shows the label for 99 ticks. The switch key buys (`0x44a3f1`): the price
+  rises from the machine, the light turns red, and 12 ticks later (`0x44a119`) everything
+  bought meanwhile drops out. Without enough money only sound 0x3c plays.
+- Type 0 sells its item, from world `c` on with a medal one time in eight; type 1 one of
+  eight prizes (`0x4871b8`); type 3 health, from world `c` on with more health one time in
+  eight; type 2 works the traps that belong to it (not ported yet).
+
+**Check:** three purchases in `a0` were recorded and replayed with only the keys: 209
+ticks after the player was put there, items, camera, sounds' random numbers and player are
+the same. The price, light, smoke and items also look the same in captured pictures. The
+other types come from the code alone.
 
 ### Scenes (`CFarce`)
 An object in `GIMK` that also directs people. Names lead to definitions through the

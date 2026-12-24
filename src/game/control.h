@@ -1,5 +1,5 @@
 // How computer-controlled characters decide what to do (CCtrlArea, CCtrlEarth,
-// CCtrlChase). Each returns the same action bits a player's keys give.
+// CCtrlChase and others). Each returns the same action bits a player's keys give.
 #pragma once
 #include "game/actor.h"
 #include "game/machine.h"
@@ -24,7 +24,9 @@ Actor* first_at(const Squad& squad, const Rect& r);
 
 class PostControl {
 public:
-    enum Kind { Area, Earth, Chase };  // stay near the post, patrol, hunt
+    // Stay near the post, patrol, hunt, stand and shoot, keep away, one or the
+    // other of Area and Escape by turns or by being a vehicle, do nothing.
+    enum Kind { Area, Earth, Chase, Guard, Escape, AreaEscape, VehicleArea, None };
     enum Voice { Silent, Alert, Idle };
 
     PostControl(Kind kind, const Post& post) : kind_(kind), post_(post) {}
@@ -32,10 +34,10 @@ public:
     uint32_t decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine);
     Voice voice() const { return voice_; }
     // Its bullet struck someone (0x420ab7): stand still for a second.
-    void on_target_hit() { if (kind_ == Area) hold = 25; }
+    void on_target_hit() { if (kind_ == Area || kind_ >= Escape) hold = 25; }
 
     int last_x = 0, last_y = 0;  // +0x10
-    int hold = 0;                // +0x20, Area only: ticks without approaching
+    int hold = 0;                // +0x20, Area only: ticks without approaching; also Escape
 
 private:
     struct Sight {
@@ -46,6 +48,8 @@ private:
     };
     Sight look(const Actor& self, const Squad& targets) const;  // 0x4200d0, 0x42028d
     uint32_t area(const Actor&, uint32_t can, const Sight&, uint32_t tick);
+    uint32_t escape(const Actor&, uint32_t can, const Sight&, uint32_t tick);
+    uint32_t guard(const Actor&, const Sight&, uint32_t tick, Machine&);
     uint32_t earth(const Actor&, uint32_t can, uint32_t tick, Machine&);
     uint32_t chase(const Actor&, uint32_t can, const Sight&, uint32_t tick, Machine&);
     void speak(Voice v, bool now) { if (now) voice_ = v; }

@@ -194,8 +194,10 @@ public:
     void charge_bomb();            // in 0x42eb46: health goes into the bomb while the button is held
     void drop_charge();            // 0x42ed5b
     // The end of 0x418e47: poison, cold and heat, and the pond it was in if any.
-    // Rain falls on those under the open sky.
-    void end_tick(const Pond* pond = nullptr, const Shower& shower = {});
+    // Rain falls on those under the open sky. `flinch`: harm shows this tick.
+    void end_tick(const Pond* pond = nullptr, const Shower& shower = {}, bool flinch = false);
+    enum Fumes : uint32_t { kFrost = 1, kHeat = 2, kPoison = 4 };
+    uint32_t fumes = 0;  // what may rise from it after end_tick
 
     bool touches(const Rect& r) const;  // 0x419818: can be seen or hit there
     // Takes a hit from the given side; returns bits as 0x41cc9b does.
@@ -224,6 +226,7 @@ public:
     uint32_t result = 0;          // +0x100: what happened this tick, see .cpp
     uint32_t hit = 0;             // +0x108
     uint32_t noise = 0;           // +0x98: the long sound of its weapon
+    uint32_t suffering = 0, contact = 0, steps = 0;  // +0x9c, +0xa0, +0xa4: long sounds
     uint32_t intent = 0;          // +0x10a: actions accepted this tick
     uint32_t effects = 0;         // +0x10c
     Animation anim;
@@ -251,7 +254,7 @@ private:
     void hurt(int amount, uint32_t side);
     bool shoot(int dx);  // 0x41db15; true while the shooting pose shows
     bool throw_bomb(int dx);  // 0x41e329
-    void lose(int amount);
+    void lose(int amount, uint32_t side = 0);
 
     const Motions& motions_;
     ActorDef def_;

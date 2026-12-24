@@ -111,14 +111,18 @@ So far New Game opens `a0` with the player, the pistol soldiers, the gunner
 and the bombers. The dead leave coins, doors and exits work, and levels keep their
 state when left. `Master0` calls the ghosts, and up to five followers join the player.
 After the player's death the game goes back to the logos. The boss appears only in the
-opening scene. The title's squad runs and fights; the flamethrowers, robots, enemy
-squads and vending machines it meets in the original come with milestone 5. Other
-levels can be entered but most of their enemies and machines do not exist yet.
-Vehicles only do what the opening scene needs.
+opening scene. The title's squad runs and fights; the vehicles it meets in the original
+come with milestone 5. Other levels can be entered but many of their machines do not
+exist yet. Vehicles only do what the opening scene needs.
 
 ### 5. Full single-player game
-- [ ] Remaining enemies, vehicles and bosses
-- [ ] Remaining level mechanisms, shops and vending machines
+- [x] All eleven soldiers, enemy squads and every way enemies behave
+- [x] Vending machines (the ones that work a switch wait for the traps)
+- [ ] Vehicles: robots, jumpers, tanks, cars, aircraft, submarines, gun posts
+- [ ] Switches, traps, moving ground and water, airships
+- [ ] Remaining special enemies (`CZSuprier`, `CZChicken`, `CChibi`, `CKeyMan0`, `CStepLR`,
+  `CCntner1`) and the bosses
+- [ ] Remaining scenes, save boxes and shops
 - [ ] Level order, all menus, saving, loading and the ending
 - [ ] Reading the original's save files
 

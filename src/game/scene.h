@@ -84,6 +84,23 @@ public:
         bool hidden = false;     // by its switch
     };
     std::optional<Sign> sign(const Object& o);
+    // A machine that sells things (0x487160 list).
+    struct Vending {
+        enum Kind { Goods = 0, Lottery = 1, Switch = 2, Glucose = 3 };
+        int kind = 0, price = 0;
+        uint32_t item = 0;       // definition; 0: works a switch
+        std::string label;
+        uint8_t label_color = 0;
+        Rect rect;
+    };
+    std::optional<Vending> vending(const Object& o);
+    struct Sale {  // what one is doing
+        int lit = 0;      // +0x58: ticks until it hands over
+        int sold = 0;     // +0x5a: how many
+        int shown = 0;    // +0x5c: the label shows for the first 99 ticks
+        bool near = false;  // the player stands there
+    };
+    std::map<const Object*, Sale>& sales() { return sales_; }  // of all machines in the level
     void take(const Object& item) { taken_.insert(&item); }
     uint32_t item_definition(const Object& item);  // 0 if unknown
     Rock& rock() { return rock_; }
@@ -129,6 +146,7 @@ private:
     std::map<uint32_t, Frame> frames_;
     std::vector<std::string> problems_;
     std::set<const Object*> taken_;
+    std::map<const Object*, Sale> sales_;
     std::map<std::string, int> switches_;
     std::vector<std::pair<const Object*, bool>> ground_;  // CEarthRock, and whether it is there
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0

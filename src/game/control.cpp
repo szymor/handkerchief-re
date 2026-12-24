@@ -138,6 +138,15 @@ uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, con
     case Area: out = area(self, can, look(self, targets), tick); break;
     case Earth: out = earth(self, can, tick, machine); break;
     case Chase: out = chase(self, can, look(self, targets), tick, machine); break;
+    case Guard: return guard(self, look(self, targets), tick, machine);
+    case Escape: out = escape(self, can, look(self, targets), tick); break;
+    case AreaEscape:  // 0x42172d
+        out = tick & 0x100 ? area(self, can, look(self, targets), tick) : escape(self, can, look(self, targets), tick);
+        break;
+    case VehicleArea:  // 0x4218d0
+        out = heavy(self) ? area(self, can, look(self, targets), tick) : escape(self, can, look(self, targets), tick);
+        break;
+    case None: return 0;
     }
     last_x = self.body.x;
     last_y = self.body.y;
@@ -192,6 +201,77 @@ uint32_t PostControl::area(const Actor& a, uint32_t can, const Sight& s, uint32_
     default: break;
     }
     out = (out | extra) & ~block;
+    if (s.target && s.side == face) {
+        if (!(phase & 0x30)) out |= kShootNow;
+        if (!(phase & 0x60)) out |= kThrowNow;
+    }
+    if (hold) --hold;
+    return out;
+}
+
+uint32_t PostControl::guard(const Actor& a, const Sight& s, uint32_t tick, Machine& machine)  // 0x41fcf8
+{
+    if (!s.target) return 0;
+    const uint32_t phase = tick * 2 + uint32_t(post_.x >> 1);
+    uint32_t out = 0;
+    if (!(phase & 0x20)) out |= kShootNow;
+    if (!(phase & 0x60)) out |= kThrowNow;
+    if (s.side >= 0 && s.side != int(a.right)) {
+        speak(Alert, machine.random() & 3);
+        out |= walk(s.side);
+    }
+    return out;
+}
+
+uint32_t PostControl::escape(const Actor& a, uint32_t can, const Sight& s, uint32_t tick)  // 0x421032
+{
+    constexpr uint32_t kSideways = kLeft | kRight;
+    const uint32_t phase = tick * 2 + uint32_t(a.body.x >> 1);
+    uint32_t want = 0, block = 0, out = 0, extra = 0;
+    if (a.body.x < s.from)
+        want = kRight, block = kLeft;
+    else if (a.body.x > s.to)
+        want = kLeft, block = kRight;
+    const int face = a.right, home = post_.x & ~7, x = a.body.x & ~7;
+    const bool may_rise = !heavy(a) || !(phase & 0xe0);
+    const uint32_t homewards = home < x ? kLeft : home > x ? kRight : 0u;
+    bool swims = false;
+    switch (can & 0xff) {
+    case 6: case 7: case 14: case 15: out = walk(!a.right) | kJump; break;
+    case 8: case 9: out = walk(a.right); break;
+    case 10: case 12: case 16:
+        if (may_rise) extra = kUp;
+        [[fallthrough]];
+    case 2: case 4:
+        if (!s.target)
+            out = homewards;
+        else if (s.side >= 0 && (!s.far || ((phase & 0x40) && home == x)))
+            out = sideways(s.side, can) ^ kSideways;
+        else if (s.side >= 0 && s.side != face)
+            out = sideways(s.side, can);
+        break;
+    case 11: case 13: case 17:
+        if (may_rise) extra = kUp;
+        swims = true;
+        [[fallthrough]];
+    case 3: case 5:
+        if (!s.target) {
+            out = homewards;
+            break;
+        }
+        if (s.side >= 0 && s.side != face) {
+            out = sideways(s.side, can) ^ kSideways;
+            if (swims && s.level >= 0) extra = upright(s.level, can) ^ (kUp | kDown);
+        }
+        if (((a.result & 0x20) || (a.body.x == last_x && a.body.y == last_y)) && !heavy(a)) out &= ~kSideways, extra = 0;
+        break;
+    default: break;
+    }
+    out |= extra;
+    if (block) {
+        out &= ~block;
+        if (phase & 0x20) out |= want | kJump;
+    }
     if (s.target && s.side == face) {
         if (!(phase & 0x30)) out |= kShootNow;
         if (!(phase & 0x60)) out |= kThrowNow;

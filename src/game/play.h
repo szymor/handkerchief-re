@@ -54,6 +54,7 @@ private:
         bool scripted = false;  // CCtrlDefn: does nothing by itself
         int role = 0;           // in a scene: bits 24-27 of the mark's flags
         uint32_t engine[2] = {};  // sounds of a vehicle: standing, moving
+        std::list<Soldier> followers = {};  // of an enemy, in the order they walk
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -68,6 +69,7 @@ private:
         std::string text = {};  // a speech balloon (CSpBalSMOKE 0x447c2b)
         uint32_t tiles = 0;   // its picture
         int columns = 0, rows = 0;
+        bool price = false;   // `text` is a number that goes up (CFlMovSTR)
         Rect balloon() const { return {x - (columns + 2) * 8, y - rows * 16 - 51, x + (columns + 2) * 8, y}; }
     };
     struct Place {  // a level, kept as it was left
@@ -92,7 +94,11 @@ private:
     void start_demo();
     uint32_t demo_actions();
     void tick(uint32_t input);
+    void press(Actor& enemy, Actor* target);  // hurts whom it touches
     void hush(Actor& a);
+    void quiet(Actor& a);
+    void finish_tick(Actor& a, const Rect& stood, int row);
+    void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
     void play_music(int id);
     std::optional<Farce> load_farce(const Level& level) const;
@@ -114,6 +120,8 @@ private:
     void go_through(const Object& exit);
     void take(const ItemDef& item, int amount);
     void update_items();
+    void buy(const Object& machine);
+    void update_vending();
     void draw(Canvas& canvas);
     void draw_player(Canvas& canvas);
     void draw_label(Canvas& canvas, const std::string& text, uint8_t color, const Rect& over);
@@ -121,6 +129,8 @@ private:
     void tint();
     void follow();
     void spawn();
+    void muster(Soldier& leader);
+    void equip(Actor& a);
     void spawn_vehicle(const Object& mark);
     void step_out(Soldiers::iterator vehicle);
     Soldiers::iterator board(Soldiers::iterator who);
@@ -134,7 +144,10 @@ private:
     void swap();
     void arm();
     void charge(const Actor& a);
-    void turn(Soldiers::iterator enemy);
+    Soldiers::iterator turn(Soldiers::iterator leader, Soldiers::iterator who);
+    Actor* first_enemy(const Rect& r, Soldiers::iterator& leader, Soldiers::iterator& who);
+    void update_followers(Soldiers::iterator leader, const Actor* first_step);
+    void shout(const Actor& who, PostControl& control, int x, int y);
     void update_waiting();
     void update_bodies(int side);
     void update_squad();
@@ -181,11 +194,13 @@ private:
     bool paused_ = false;
     int paused_frames_ = 0;
     bool swapped_ = false;  // +0x104
+    int place_ = 0;         // of the character being updated in its list; varies the sound of its weapon
     int name_ticks_ = 0;    // +0x12c: shows the weapon's name
     uint32_t charge_handle_ = 0;
     KeyControl keys_;
     Hud hud_;
     Weapon item_flight_;
+    Weapon medal_flight_;  // the same, but it lies longer
     std::vector<Item> items_;
     std::vector<Shot> shots_[2];  // the enemies', the player's
     std::vector<Blast> blasts_[2];

@@ -33,10 +33,10 @@ Item::Item(const ItemDef& item, const Weapon& flight, const Body& box, int side,
     ball.floor_y = floor_y ? floor_y : box.y + box.h * 2;
 }
 
-Weapon item_flight(const Exe& exe)
+Weapon item_flight(const Exe& exe, uint32_t ball)
 {
     Weapon w;
-    load_flight(exe, 0x47fd90, 0x47fe08, w);
+    load_flight(exe, ball, 0x47fe08, w);
     return w;
 }
 

@@ -346,9 +346,9 @@ void Actor::begin_tick(const Actor* leader)
     thrown.reset();
 }
 
-void Actor::lose(int amount)  // 0x41cfaa
+void Actor::lose(int amount, uint32_t side)  // 0x41cfaa
 {
-    if (!(effects & 1) && !(status & kUntouchable)) hurt(amount, 0);
+    if (!(effects & 1) && !(status & kUntouchable)) hurt(amount, side);
 }
 
 void Actor::hurt(int amount, uint32_t side)  // 0x41cfaa
@@ -358,17 +358,19 @@ void Actor::hurt(int amount, uint32_t side)  // 0x41cfaa
     (bearer ? *bearer : *this).change_health(-amount);
 }
 
-void Actor::end_tick(const Pond* pond, const Shower& shower)
+void Actor::end_tick(const Pond* pond, const Shower& shower, bool flinch)
 {
+    fumes = 0;
     const auto fade = [](int v, int by) { return v < 0 ? std::min(v + by, 0) : std::max(v - by, 0); };
     const auto shift = [](int v, int by) { return std::clamp(v + by, -200, 200); };
     if (health && !(def_.traits & 0x80000000) && !(status & kUntouchable)) {
         const bool vehicle = def_.traits & kCrouchThrows;
         if (!pond || (status & 0x200)) {
+            fumes = (cold < 0 ? kFrost : cold ? kHeat : 0u) | (poison ? kPoison : 0u);
             const int loss = (cold ? 0x400 : 0) + (poison ? 0x4000 : 0);
             cold = fade(cold, 2);
             poison = fade(poison, 2);
-            if (loss && !vehicle) lose(loss);
+            if (loss && !vehicle) lose(loss, !flinch ? 0 : right ? 0x20 : 0x10);
         } else {
             // It hurts a group only once; followers get this mark from their leader.
             if (!vehicle && !(effects & 0x20000)) {

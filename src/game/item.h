@@ -34,7 +34,7 @@ struct Item {
     uint32_t frame = 0;
 };
 
-Weapon item_flight(const Exe& exe);  // how all dropped items fly
+Weapon item_flight(const Exe& exe, uint32_t ball = 0x47fd90);  // how all dropped items fly
 
 // What a character leaves behind when it dies (0x41eb66).
 void drop_items(const Exe& exe, const Weapon& flight, const Actor& who, std::vector<Item>& items, Machine& machine);
