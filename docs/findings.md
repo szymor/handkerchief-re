@@ -437,7 +437,8 @@ never run out. Bombers keep 180 pixels away, lasers and bazookas 100, the others
 **Enemy squads** (`0x43dd53`): a marker can give its leader `count` followers of the class
 `follower`. They walk and fire like the player's followers (`0x4196af`).
 - All harm goes to the last follower (`0x41cbcf`). If the leader still dies first, the
-  followers die with it, without a sound or items (`0x419926`).
+  followers lie down with it, and each dies as usual, with sound and items, in the next
+  tick (`0x419926`).
 - A shot tests the leader, then its followers, and hits only the first it touches.
 - A follower that changes sides leaves the squad (`0x42e0ab`). If the leader does, the
   first follower takes over the rest and the orders. A strong leader stays and gives up
@@ -742,6 +743,51 @@ last billboard of a level.
 - The first visit to each part of a world's day (`0x45525d`; the digit in the level's
   name) is announced: 75 ticks of black, 50 of them with the text, a jingle (0x5f or
   0x5d), then music (0x68 or 0x65, none in some levels) and a fade from black (`0x43d4ff`).
+
+### Bosses, their vehicles, containers and steps
+- `CABoss` to `CFBoss` are at `0x47de90` + 0xf8 per boss, their vehicles `CBossA` to `CBossEE` at
+  `0x483a40` + 0xf8 per vehicle. Most appear only after the level's billboards are gone, because
+  their `name` is a switch `skey...` that must be 2.
+- A boss on foot uses the weapon at definition +0xd4, inside a vehicle the one at +0xd8 (`0x42f3eb`).
+  It never throws grenades. Its voices and messages are in `0x42f4d2`.
+- When a boss dies in a stage with digit 2 (`0x42f418`), the screen flashes, the switch `clear`
+  becomes 2 and all other enemies lose their health. The message uses the same loop counter as
+  the enemy update, so that loop ends there and the others fall one tick later. Entering a level
+  with `clear` set makes it day (`0x440da9`).
+- `CFBoss` only flashes the screen (`0x436d93`).
+- A boss's vehicle cannot be hurt for 125 ticks. In a stage with digit 2 it sends out small
+  soldiers, and nobody can be driven out of it (`0x43407f`). `CBossE` and `CBossEE` stand still.
+- `CCntner0`, `CCntner1` and `CStepLR` (`0x47f6e8`, `0x47f7e0`, `0x47f8d8`) have a list of their own.
+  Weapons whose ball flags contain 0x20 hit them (`0x4288e7`). They become wrecks and leave
+  items (`0x4344c0`).
+- The panel's screen shows noise when a boss is hit (`0x42f3af`).
+
+### Rules found with the bosses
+- Weapon flag 0x40000000 fires three shots at once, 0x80000000 five, for one round (`0x41dc6e`).
+- Hitting somebody with definition flag 0x40000000 shows a second flash (`0x4290c1`).
+- A shot that passes a ruin counts as having touched something, so its next hit is silent.
+- A shot that has no effect on its target does not explode either.
+- Who climbs out of a vehicle fills the footsteps before turning (`0x41d14e`), so his followers
+  first look the old way.
+- A follower in the water stays at its leader's height when it cannot go down, if it is deep or
+  right under a ceiling (`0x41b041`).
+- At most 32 dead enemies and 16 dead friends are kept (`0x4254d2`). Followers pushed out of that
+  list never leave their items.
+- The player rejoices over coins and the mask too, if he stands still.
+- A sound plays at most `copies` times at once. A loop that finds no free copy, mostly footsteps,
+  tries again every tick with a new random pitch.
+
+**Check:** 27 boss recordings (14 of 400 ticks, 13 of 520 in which bosses, vehicles and squads are
+beaten at ticks 300 and 420) agree in the player, enemies, shots, items and level random numbers.
+The 13 also agree in the enemies' followers, which older recordings do not contain. In most of
+the 14 no boss appears, because the billboards still stand. Left are:
+- extra or missing app random numbers (they only choose pictures and pitches) in six of the 13,
+- the state of steps and containers in the very first tick,
+- the camera in the first ticks, and a constant offset in `I2` that comes from placing the player.
+
+Not compared with the original: the look of the screen flash, the panel's screen and the second
+flash. The recording in `b0` (with rain) disagrees from its first tick, probably because a
+scene that is not ported yet runs there.
 
 ### HUD
 - Built at `0x454261`. The bar above is sheet 10 tile 5; the panel is tiles 1, 2 and 4

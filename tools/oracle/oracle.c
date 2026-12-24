@@ -6,7 +6,7 @@
 //   HDK_SCRIPT  text file, "tick hexmask" per line: held action bits from then on
 //   HDK_LOG     output, one Record per tick; HDK_LOG.obj gets the world, the
 //               enemies (each followed by its controller), the projectiles, the
-//               dropped items, the player's followers and the level's name
+//               dropped items, the player's followers, the enemies' (12) and the level's name
 //   HDK_TICKS   stop after this many ticks
 //   HDK_SAFE    if set, the player cannot die (the original's own -u switch)
 //   HDK_LEVEL   level a new game starts in instead of a0
@@ -14,6 +14,8 @@
 //   HDK_RAIN    tick at which the level's `weather` switch is turned on
 //   HDK_PAUSE   "tick": presses the pause key (F1) after that tick
 //   HDK_PLACE   "tick x y": moves the player there after that tick
+//   HDK_KEY     tick after which the `skey` switches are set, as if all billboards were shot down
+//   HDK_BEAT    "tick tick": bosses and their vehicles among the enemies lose all health after those ticks
 //   HDK_TITLE   if set, records the title screen instead of a new game
 //   HDK_RANDOM  position in the random numbers just before the title screen
 //   HDK_PLACE2  the same for a second time, with the followers behind the player
@@ -64,10 +66,13 @@ static void put_list(int kind, int number, const int* list)
         if (!o) continue;
         const int* rider = kind == 1 && o[0x78 / 4] >= 0x483280 && o[0x78 / 4] <= 0x483a40 ? (const int*)o[0x114 / 4] : 0;
         if (rider) put(11, i + 1, rider, kEnemySize, 0, 0);
+        if (kind == 1) put_list(12, i, o);
         if (kind == 1 || kind == 6)
             put(kind, number, o, kEnemySize, (void*)o[0x7c / 4], kControlSize);
         else if (kind == 5)
             put(kind, i, o, kFollowerSize, 0, 0);
+        else if (kind == 12)
+            put(kind, number, o, kEnemySize, 0, 0);
         else
             put(kind, number, o, kind == 3 ? kItemSize : kind == 10 ? kEnemySize : kShotSize, 0, 0);
     }
@@ -160,6 +165,19 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
         const int dx = x - player[6], dy = y - player[7];
         for (int i = second ? player[2] : 0; i >= 0; --i) shift(i ? ((int**)player[1])[i - 1] : player, dx, dy, second);
         player[0xa8 / 4] = 0;
+    }
+    if (getenv("HDK_KEY") && atoi(getenv("HDK_KEY")) == tick)
+        ((void(__attribute__((thiscall)) *)(void*, int))0x441d67)((void*)((const int*)world[0x3c / 4])[0x70 / 4], 2);
+    int beat[2] = {-1, -1};
+    if (getenv("HDK_BEAT")) sscanf(getenv("HDK_BEAT"), "%d %d", &beat[0], &beat[1]);
+    if (tick == beat[0] || tick == beat[1]) {
+        const int* enemies = *(const int**)((const int*)((const int*)world[0x3c / 4])[0x60 / 4])[1];
+        for (int i = 0; i < enemies[2]; ++i) {
+            int* o = ((int**)enemies[1])[i];
+            if (!o) continue;
+            const int def = o[0x78 / 4];
+            if ((def >= 0x47de90 && def <= 0x47e368) || (def >= 0x483a40 && def <= 0x483f18)) o[0x8c / 4] = 0;
+        }
     }
     if (player) memcpy(r.actor, player, kActorSize);
     if (tick == 0) {

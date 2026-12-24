@@ -152,7 +152,7 @@ void Play::end_at_thing(const Shot& s, int list)  // 0x4288e7
 }
 
 // 0x4449c1, 0x4288e7: true if the shot ended at the house or the like.
-bool Play::strike_farce(const Shot& s, int list)
+bool Play::strike_farce(Shot& s, int list)
 {
     if (!here_->farce) return false;
     Farce& f = *here_->farce;
@@ -160,6 +160,7 @@ bool Play::strike_farce(const Shot& s, int list)
     if (!f.running() && !(list && (w.ball_flags & 0x40))) return false;
     const Rect r = s.body.rect();
     if (r.left >= f.box.right || f.box.left >= r.right || r.top >= f.box.bottom || f.box.top >= r.bottom) return false;
+    s.touches = true;
     if (!f.health || (w.damage_kind & 0x40)) return false;
     if (s.damage) {
         f.health = std::max(f.health - s.damage, 0);

@@ -122,7 +122,7 @@ exist yet.
 - [x] Switches, traps, moving ground and water, falling rain
 - [x] Airships, forts and the like (`CZeppelin`), billboards, small soldiers (`CChibi`) and
   the volunteers (`CZSuprier`, `CZChicken`, `CKeyMan0`)
-- [ ] Remaining special enemies (`CStepLR`, `CCntner1`) and the bosses
+- [x] Remaining special enemies (`CStepLR`, `CCntner1`) and the bosses
 - [ ] Remaining scenes, save boxes and shops
 - [ ] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`)
 - [ ] Reading the original's save files

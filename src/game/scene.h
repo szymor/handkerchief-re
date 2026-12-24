@@ -1,6 +1,7 @@
 // Draws a level in the state it has when it is first entered.
 // Characters are drawn by the caller, between the items and the front layer.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <set>
 #include <utility>
@@ -91,8 +92,9 @@ public:
     std::vector<Carrier>& carriers() { return carriers_; }  // `order` tells how both mix
     std::vector<Billboard>& billboards() { return billboards_; }
     bool billboards_gone() const;  // all that count
+    bool had_billboards() const { return std::any_of(billboards_.begin(), billboards_.end(), [](const Billboard& b) { return b.flags & Billboard::kCounts; }); }
     // The trap, carrier or billboard a shot there hits (0x4493fe, 0x412d29).
-    const Object* target_at(const Rect& r);
+    const Object* target_at(const Rect& r, bool* vending = nullptr);  // `vending`: a machine stood in the way
     const Trap* trap(const Object& o) const;
     // Of an object's direct children that are traps, all are destroyed (0x42a389).
     bool stripped(const Object& o) const;

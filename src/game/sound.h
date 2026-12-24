@@ -1,5 +1,7 @@
 // What the game asks the sound system to do. Playing is the platform's job.
 #pragma once
+#include <algorithm>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,11 +26,20 @@ public:
     uint32_t play(int id, bool loop = false, int volume = 0, int pan = 0, int pitch = 0x1000)
     {
         events_.push_back({SoundEvent::Play, ++last_, id, loop, 0, volume, pan, pitch});
+        if (loop) loops_[last_] = id;
         return last_;
     }
-    void stop(uint32_t handle) { events_.push_back({SoundEvent::Stop, handle}); }
-    void stop_all() { events_.push_back({SoundEvent::StopAll}); }
-    void fade(uint32_t handle, int step) { events_.push_back({SoundEvent::Fade, handle, 0, false, step}); }
+    // Whether another loop of it may start. The original runs out of copies (0x45cc88)
+    // and then tries again in every tick, which also takes a random number each time.
+    void set_list(const std::vector<struct SoundInfo>& list);
+    bool free(int id) const
+    {
+        const auto busy = std::count_if(loops_.begin(), loops_.end(), [&](const auto& l) { return l.second == id; });
+        return size_t(id) >= copies_.size() || busy < copies_[size_t(id)];
+    }
+    void stop(uint32_t handle) { loops_.erase(handle), events_.push_back({SoundEvent::Stop, handle}); }
+    void stop_all() { loops_.clear(), events_.push_back({SoundEvent::StopAll}); }
+    void fade(uint32_t handle, int step) { loops_.erase(handle), events_.push_back({SoundEvent::Fade, handle, 0, false, step}); }
     void set_pitch(uint32_t handle, int pitch) { events_.push_back({SoundEvent::Pitch, handle, 0, false, 0, 0, 0, pitch}); }
     // For a sound whose source moves.
     void place(uint32_t handle, int volume, int pan, int pitch) { events_.push_back({SoundEvent::Place, handle, 0, false, 0, volume, pan, pitch}); }
@@ -37,6 +48,8 @@ public:
 private:
     std::vector<SoundEvent> events_;
     uint32_t last_ = 0;
+    std::map<uint32_t, int> loops_;  // handle, id
+    std::vector<int> copies_;
 };
 
 // Entry of the sound list at 0x4a5ba8: a file in `Wav` and how many copies of

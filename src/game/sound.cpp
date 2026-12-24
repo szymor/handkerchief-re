@@ -2,6 +2,12 @@
 
 namespace hdk {
 
+void SoundQueue::set_list(const std::vector<SoundInfo>& list)
+{
+    copies_.clear();
+    for (const SoundInfo& s : list) copies_.push_back(std::max(1, s.copies));
+}
+
 std::vector<SoundInfo> sound_list(const Exe& exe)
 {
     std::vector<SoundInfo> out;

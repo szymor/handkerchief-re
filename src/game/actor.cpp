@@ -252,7 +252,7 @@ void Actor::reset_trail()
 
 void Actor::set_definition(uint32_t va) { def_ = motions_.get().actor(va); }
 
-void Actor::place(int x, int y)
+void Actor::place(int x, int y, std::optional<bool> facing)
 {
     body.x = x;
     body.y = y;
@@ -260,7 +260,8 @@ void Actor::place(int x, int y)
     state = Move::Stand;
     std::fill(std::begin(history), std::end(history), 0u);
     history_at = 0;
-    reset_trail();
+    reset_trail();  // the footsteps still look the old way
+    right = facing.value_or(right);
     result = effects = 0;
     shoot_ticks = throw_ticks = stunned = 0;
     anim.pose = anim.variant = anim.slope = 0;
@@ -473,6 +474,7 @@ uint32_t Actor::take_hit(uint32_t kind, int damage, int side, int rain)
     if (damage && !(effects & 1)) {
         hurt(damage, side < 0 ? 0 : side ? 0x10 : 0x20);
         if (!(bearer ? *bearer : *this).health) out |= kKilled;
+        if (bearer) out |= kBorne;
     }
     return out;
 }
@@ -556,7 +558,17 @@ bool Actor::shoot(int dx)
     l.floor = uint8_t((floor_before & 0x41) | (floor_before & 0xe ? 10 : 0));
     l.floor_y = floor_y;
     l.wet = result & kInWater;
-    if (!(def_.flags & kManned)) {
+    if (w->flags & 0xc0000000) {  // three or five at once, from about the same place
+        constexpr int kDirections[5] = {4, 10, 6, 2, 8};
+        spend(rounds, 1);
+        l.x = body.x + (right ? -def_.muzzle[0][0] : def_.muzzle[0][0]);
+        l.y = body.y + def_.muzzle[0][1];
+        l.strays = true;
+        for (int i = w->flags & 0x80000000 ? 0 : 2; i < 5; ++i) {
+            l.slope = kDirections[i];
+            launched.push_back(l);
+        }
+    } else if (!(def_.flags & kManned)) {
         spend(rounds, 1);
         launched.push_back(l);
     } else if (!(w->flags & 0x20000000)) {
@@ -959,6 +971,15 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
     const auto face_by_motion = [&] {
         if (b.x != body.x) face = b.x > body.x;
     };
+    // A follower under water, or right under a ceiling, stays at its leader's height (0x41b041).
+    const auto level = [&](const Probe& p) {
+        return leader && !leader->trail.empty() && b.y == leader->footstep().y && ((p.row_above() & (kSolid | kThin | kBody)) || (water & kDeep));
+    };
+    const auto swim_on = [&] {
+        face_by_motion();
+        r |= kWalked | kDropping | kWaterMove | 0x10000;
+        pose = kWalking;
+    };
     // The body is stuck deep in the ground: look for the nearest free place to
     // the side. Too deep kills. Returns the rows to go up.
     const int limit = step_rows + 3;
@@ -1047,6 +1068,14 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
             break;
         }
         case Move::Float:
+            if (dy <= 0 && water) {
+                const Probe p(rock, box);
+                if (p.fit_up(thin(p), 0xfb, rows) == 0 && (p.row_above() & (kSolid | kThin | kBody)) && level(p)) {
+                    swim_on();
+                    break;
+                }
+            }
+            [[fallthrough]];
         case Move::Stand: {
             const Probe p(rock, {box.left, 0, box.right, box.bottom + step});
             blocked = thin(p);
@@ -1198,12 +1227,11 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
             const bool wet_state = next == Move::Swim || next == Move(8) || next == Move(11);
             if (wet_state && dy <= 0 && water) {
                 const int reach = dy ? ((def_.headroom >> 1) - dy) >> 16 : 0;
-                const int n = Probe(rock, {box.left, box.top, box.right, box.bottom + reach}).fit_down(pass & (kSolid | kThin | kBody), rows);
-                if (n >= 1) {
-                    b.y = (b.y & ~3) + n * 4;
-                    face_by_motion();
-                    r |= kWalked | kDropping | kWaterMove | 0x10000;
-                    pose = kWalking;
+                const Probe p(rock, {box.left, box.top, box.right, box.bottom + reach});
+                const int n = p.fit_down(pass & (kSolid | kThin | kBody), rows);
+                if (n >= 1 || (n == 0 && level(p))) {
+                    if (n) b.y = (b.y & ~3) + n * 4;
+                    swim_on();
                     break;
                 }
             }

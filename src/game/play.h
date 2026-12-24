@@ -53,9 +53,9 @@ private:
         int speech_wait = 0;    // +0x11c: only the first in the row speaks
         uint32_t speech_tiles = 0;
         std::optional<Actor> rider = {};  // +0x114: of a vehicle
-        bool scripted = false;  // CCtrlDefn: does nothing by itself
         int role = 0;           // in a scene: bits 24-27 of the mark's flags
         std::list<Soldier> followers = {};  // of an enemy, in the order they walk
+        int shielded = 0, runners = 0;  // +0x124, +0x128: of a boss's vehicle
         bool sent = false;      // a small soldier: goes off alone now (+0x118)
     };
     using Soldiers = std::list<Soldier>;
@@ -83,8 +83,10 @@ private:
         std::set<const Object*> spawned;  // marks that have placed their enemy
         std::list<Actor> vehicles;        // empty ones, newest first
         std::list<Actor> wrecks;          // newest first
+        std::list<Actor> props;           // scenery that falls and rests on the ground
         std::optional<Farce> farce;
-        void bury(Actor&& who, int side);  // 0x4254d2
+        void bury(Actor&& who, int side);
+        void lay_down(Actor&& who, int side);  // 0x4254d2: `who` may still have to die
     };
 
     struct View {  // where the picture is on the screen, and where the player can walk without moving it
@@ -110,8 +112,8 @@ private:
     void start_stage();
     void update_farce();
     void draw_farce(Canvas& canvas);
-    bool strike_farce(const Shot& s, int list);
-    bool strike_thing(const Shot& s);
+    bool strike_farce(Shot& s, int list);
+    bool strike_thing(Shot& s);
     bool strike_trap(Trap& t, const Shot& s);
     bool strike_carrier(Carrier& c, const Shot& s);
     bool strike_billboard(Billboard& b, const Shot& s);
@@ -160,11 +162,13 @@ private:
     void spawn();
     void muster(Soldier& leader);
     void equip(Actor& a);
-    void spawn_vehicle(const Object& mark);
     void step_out(Soldiers::iterator vehicle);
     void board(Soldiers::iterator who);
     void update_vehicles();
     void update_wrecks();
+    void update_props();
+    void rest(Actor& prop);
+    bool strike_prop(Shot& s, int list);
     void man(Soldier& s);
     static bool leaves(Actor& a);
     static void brake(Actor& a, bool manned);
@@ -174,12 +178,16 @@ private:
     Actor take_vehicle(Actor& who);
     void abandon(Actor& a);
     void wreck(Actor&& a, int list);
+    void tend_boss(Soldier& s);
+    bool beat(const Actor& boss);
+    Hud::Goal goal() const;
     void ride(uint32_t input);
     void throw_piece(int x, int y, bool wet = false, int list = -1);
     void drive(Actor& a);
     void splash(const Actor& a);
     void smoke(const Actor& a, int mask, uint32_t look, uint32_t wet_look, int vy);
     void blow_up(const Actor& a, int pieces, int list, uint32_t blast = 0);  // `list`: as for shots, or -1
+    void draw_prop(Canvas& canvas, const Actor& a, int place);
     void draw_vehicle(Canvas& canvas, const Actor& a, bool manned, int place);
     Squad squad();  // who of the player's side can be hit
     const Actor* find_friend(int id) const;
@@ -279,6 +287,7 @@ private:
     uint32_t music_handle_ = 0;
     int music_id_ = -1;
     int fade_ = 0;                    // from black
+    int glare_ = 0;                   // when a boss is beaten; below 0: starts now
     int invert_ = 0, solarize_ = 0;   // ticks of coloured sky after some items
 };
 

@@ -1,6 +1,7 @@
 #include "game/hud.h"
 
 #include <cstdio>
+#include <utility>
 
 namespace hdk {
 
@@ -13,6 +14,7 @@ constexpr uint32_t kDigits = 0xb8;
 constexpr uint32_t kAbove[10] = {0x8105, 0x8106, 0x8107, 0x8108, 0x8105, 0x8106, 0x8107, 0x8108, 0x8109, 0x8104};
 constexpr uint32_t kMiddle[10] = {0x8113, 0x8114, 0x8115, 0x8116, 0x8113, 0x8114, 0x8115, 0x8116, 0x8117, 0x8111};
 constexpr uint32_t kBelow[10] = {0x810b, 0x810c, 0x810d, 0x810e, 0x810b, 0x810c, 0x810d, 0x810e, 0x810f, 0x8001};
+constexpr uint32_t kNothingHere = 0x8103;
 constexpr uint32_t kNightText = 0x8110;
 
 void box(Canvas& canvas, int left, int top, int right, int bottom, int color)
@@ -34,7 +36,7 @@ WeaponLabel weapon_label(const Exe& exe, int kind)
     return {exe.str(exe.u32(at)), uint8_t(exe.u32(at + 8)), exe.u32(at + 12)};
 }
 
-void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, bool off)
+void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, Goal goal, bool off)
 {
     assets_.draw_tile(canvas, kTopBar, 0, 0);
     int x = 0;
@@ -49,7 +51,7 @@ void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& r
             bars_[i] = {};
     }
     draw_weapon(canvas, weapon_label(assets_.exe, weapon).icon);
-    draw_screen(canvas, machine, money, world, off);
+    draw_screen(canvas, machine, money, world, goal, off);
 }
 
 void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place)  // 0x434b01, 0x41e6bb
@@ -116,11 +118,13 @@ void Hud::draw_weapon(Canvas& canvas, uint32_t icon)  // 0x435c94
     assets_.draw_tile(canvas, icon, 8, kPanelTop + 0x1c + slide_);
 }
 
-void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int world, bool off)  // 0x4357f9
+void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int world, Goal goal, bool off)  // 0x4357f9
 {
     const uint32_t frame = machine.frame;
     const int x = 0x212, y = kPanelTop + 8;
-    uint32_t back = frame & 1 ? 0 : 0x173, emblem = kAbove[world];
+    uint32_t back = frame & 1 ? 0 : 0x173, emblem = goal == Goal::None ? kNothingHere : goal == Goal::Done ? 0 : kAbove[world];
+    const int inset = goal == Goal::None ? 16 : 8;
+    if (!off && std::exchange(emblem_, emblem) != emblem) noise_ticks_ = 12;
     if (off) {
         emblem = 0;
         back = 0x174;
@@ -136,7 +140,7 @@ void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int wor
     if (mood_ == Changed) back = 0x8174 + (frame >> 1 & 3);
     if (mood_ticks_ && --mood_ticks_ == 0) mood_ = Calm;
     if (back) assets_.draw_tile(canvas, back & 0x7fff, x, y);
-    if (emblem) assets_.draw_tile(canvas, emblem, x + 8, y + 4);
+    if (emblem) assets_.draw_tile(canvas, emblem, x + inset, y + 4);
     char text[16];
     std::snprintf(text, sizeof text, "%.7d", money);
     int at = x + 8;

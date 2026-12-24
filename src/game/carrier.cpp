@@ -188,12 +188,13 @@ bool Play::strike_billboard(Billboard& b, const Shot& s)  // 0x4422b3
 }
 
 // Whatever stands there besides characters: true if the shot ends at it.
-bool Play::strike_thing(const Shot& s)
+bool Play::strike_thing(Shot& s)
 {
     if (!(s.weapon->ball_flags & 0x40)) return false;
     Scene& scene = here_->scene;
-    const Object* const o = scene.target_at(s.body.rect());
+    const Object* const o = scene.target_at(s.body.rect(), &s.touches);
     if (!o) return false;
+    s.touches = true;  // even a ruin counts, and the next hit is then silent
     for (Trap& t : scene.traps())
         if (t.object == o) return strike_trap(t, s);
     for (Carrier& c : scene.carriers())

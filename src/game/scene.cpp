@@ -178,7 +178,7 @@ bool Scene::stripped(const Object& o) const
     });
 }
 
-const Object* Scene::target_at(const Rect& r)
+const Object* Scene::target_at(const Rect& r, bool* vending_met)
 {
     bool blocked = false;
     const auto search = [&](const auto& self, const Object& o) -> const Object* {
@@ -189,14 +189,16 @@ const Object* Scene::target_at(const Rect& r)
         if (const Carrier* c = o.cls == "CZeppelin" ? of(carriers_, o) : nullptr; c && touches(c->box())) return &o;
         if (const Billboard* b = o.cls == "CBillboard" ? of(billboards_, o) : nullptr; b && touches(b->box)) return &o;
         if (o.cls == "CVending")  // shots pass it, but not on to what is behind it
-            if (const auto v = vending(o); v && touches(v->rect)) blocked = true;
+            if (const auto v = vending(o); v && touches(v->rect)) {
+                blocked = true;
+                if (vending_met) *vending_met = true;
+            }
         for (const Object& c : o.children) {
             if (blocked) return nullptr;
             if (const Object* found = self(self, c)) return found;
         }
         return nullptr;
     };
-    if (traps_.empty() && carriers_.empty() && billboards_.empty()) return nullptr;
     return search(search, level_.gimk);
 }
 
@@ -235,6 +237,7 @@ void Scene::continue_from(const Scene& from)
     c.rain = from.conditions_.rain;
     rain_left_ = from.rain_left_, rain_phase_ = from.rain_phase_;
     weather_left_ = from.weather_left_;
+    if (switches_.value("clear")) c.time = 0;  // the boss of this world is beaten
     if (c.time == 2) {  // 0x440da9
         c.weather = 1;
         weather_left_ = c.rain = rain_left_ = rain_phase_ = 0;

@@ -26,7 +26,9 @@ public:
         int arms = 0;  // the kind of weapon, from 1
         bool heals = false;  // `ammo` is what a supplier has left
     };
-    void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, bool off = false);  // `off`: during a scene
+    // What the screen says there is to do: an enemy to beat, nothing, or nothing any more.
+    enum class Goal { Fight, None, Done };
+    void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, Goal goal, bool off = false);  // `off`: during a scene
 
     // What 0x45525d and 0x435ef4 show before a level starts.
     void draw_announcement(Canvas& canvas, const Machine& machine, int world, int part) const;
@@ -42,7 +44,7 @@ private:
     void draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place);
     void draw_bar(Canvas& canvas, const Machine& machine, Bar& bar, int x, int y, int full, int now, int height, int color, int empty, int blink);
     void draw_weapon(Canvas& canvas, uint32_t icon);
-    void draw_screen(Canvas& canvas, const Machine& machine, int money, int world, bool off);
+    void draw_screen(Canvas& canvas, const Machine& machine, int money, int world, Goal goal, bool off);
 
     const Assets& assets_;
     Bars bars_[6];
@@ -50,6 +52,7 @@ private:
     int slide_ = 8;                                    // the weapon icon slides in
     int mood_ticks_ = 0, noise_ticks_ = 12;
     Mood mood_ = Calm;
+    uint32_t emblem_ = 0;
 };
 
 }  // namespace hdk

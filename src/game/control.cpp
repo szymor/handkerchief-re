@@ -85,7 +85,8 @@ uint32_t upright(int side, uint32_t can)  // 0x41f8d6
     return side ? (up ? up : down) : (down ? down : up);
 }
 
-constexpr uint32_t kGunPost = 0x483850, kHighGunPost = 0x483948;  // what they answer to message 4 (0x43f047, 0x43f242)
+// What they answer to message 4 (0x43f047, 0x43f242, 0x43fac1, 0x43fc84); the last two are boss vehicles.
+constexpr uint32_t kGunPost = 0x483850, kHighGunPost = 0x483948, kStillBoss = 0x483e20, kStillerBoss = 0x483f18;
 
 bool heavy(const Actor& a) { return a.def().traits & 0xc0000; }
 
@@ -198,7 +199,8 @@ uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, con
 {
     voice_ = Silent;
     // A manned gun post only guards, whatever its soldier would do on foot.
-    const int gun = self.def().va == kGunPost ? 1 : self.def().va == kHighGunPost ? 2 : 0;
+    const uint32_t def = self.def().va;
+    const int gun = def == kGunPost || def == kStillBoss || def == kStillerBoss ? 1 : def == kHighGunPost ? 2 : 0;
     if (gun || kind_ == Guard) return guard(self, look(self, targets), gun, targets, tick, machine);
     const uint32_t can = options(self, floor, now);
     uint32_t out = 0;

@@ -158,6 +158,7 @@ struct Launch {
     bool aimed = false;   // vx, vy are the whole speed (0x4279da)
     bool debris = false;  // rises to both sides alike (0x427c5a)
     int crew = 0;         // how many fire it from a vehicle; it looks stronger
+    bool strays = false;  // starts a little to the side, at random
 };
 
 struct Weapon;
@@ -206,7 +207,7 @@ public:
     bool move(const Rock& rock, const Decide& decide, const Use& use = {}, const Actor* leader = nullptr, const Board& board = {});
     void leave_trail(bool still, const Actor* leader = nullptr);  // in 0x418e47, after moving
     void reset_trail();            // 0x41d290: as if it had always been here
-    void place(int x, int y);      // 0x41d14e: puts the character there, standing
+    void place(int x, int y, std::optional<bool> facing = {});      // 0x41d14e: puts the character there, standing
     void turn_coat();              // 0x419acf: forget what it was doing
     void charge_bomb();            // in 0x42eb46: health goes into the bomb while the button is held
     void drop_charge();            // 0x42ed5b
@@ -218,7 +219,7 @@ public:
 
     bool touches(const Rect& r) const;  // 0x419818: can be seen or hit there
     // Takes a hit from the given side; returns bits as 0x41cc9b does.
-    enum Hit : uint32_t { kNoEffect = 1, kStopped = 2, kKilled = 4, kArmour = 8, kUseless = 0x52 };
+    enum Hit : uint32_t { kNoEffect = 1, kStopped = 2, kKilled = 4, kBorne = 0x80000000u /* `bearer` took it */, kArmour = 8, kUseless = 0x52 };
     // `rain`: heavy rain keeps off poison, acid, cold and heat, as water does.
     // `side`: 1 from the left, 0 from the right, -1 does not show.
     uint32_t take_hit(uint32_t kind, int damage, int side, int rain = 0);
