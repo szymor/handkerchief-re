@@ -133,6 +133,8 @@ void Scene::settle()
     fill_rock(level_.front);
     for (const Trap& t : traps_)
         if (t.health) block(t, true);
+    for (const Carrier& c : carriers_)
+        if (c.health) block(c, true);
 }
 
 void Scene::block(const Trap& t, bool there)
@@ -145,11 +147,28 @@ void Scene::block(const Trap& t, bool there)
         rock_.clear(r, kBody);
 }
 
-const Trap* Scene::trap(const Object& o) const
+void Scene::block(const Carrier& c, bool there)
 {
-    const auto t = std::find_if(traps_.begin(), traps_.end(), [&](const Trap& e) { return e.object == &o; });
-    return t == traps_.end() ? nullptr : &*t;
+    if (!c.is(Carrier::kStands)) return;
+    Rect r = c.box();
+    r.left += 4, r.right -= 4;
+    if (there)
+        rock_.set(r, kBody);
+    else
+        rock_.clear(r, kBody);
 }
+
+bool Scene::billboards_gone() const
+{
+    // A billboard for messages counts too, but cannot be shot.
+    const auto has_net = [](const auto& self, const Object& o) -> bool {
+        return o.cls == "CBillNet" || std::any_of(o.children.begin(), o.children.end(), [&](const Object& c) { return self(self, c); });
+    };
+    return std::none_of(billboards_.begin(), billboards_.end(), [](const Billboard& b) { return (b.flags & Billboard::kCounts) && b.health; }) &&
+           !has_net(has_net, level_.gimk);
+}
+
+const Trap* Scene::trap(const Object& o) const { return of(traps_, o); }
 
 bool Scene::stripped(const Object& o) const
 {
@@ -159,13 +178,16 @@ bool Scene::stripped(const Object& o) const
     });
 }
 
-Trap* Scene::trap_at(const Rect& r)
+const Object* Scene::target_at(const Rect& r)
 {
     bool blocked = false;
     const auto search = [&](const auto& self, const Object& o) -> const Object* {
         const auto touches = [&](const Rect& box) { return box.left < r.right && r.left < box.right && box.top < r.bottom && r.top < box.bottom; };
         const Trap* t = o.cls == "CTrap" ? trap(o) : nullptr;
         if (t && t->health && touches(t->box)) return &o;
+        // These stop the search even when they are in ruins; the shot then goes on.
+        if (const Carrier* c = o.cls == "CZeppelin" ? of(carriers_, o) : nullptr; c && touches(c->box())) return &o;
+        if (const Billboard* b = o.cls == "CBillboard" ? of(billboards_, o) : nullptr; b && touches(b->box)) return &o;
         if (o.cls == "CVending")  // shots pass it, but not on to what is behind it
             if (const auto v = vending(o); v && touches(v->rect)) blocked = true;
         for (const Object& c : o.children) {
@@ -174,9 +196,8 @@ Trap* Scene::trap_at(const Rect& r)
         }
         return nullptr;
     };
-    if (traps_.empty()) return nullptr;
-    const Object* o = search(search, level_.gimk);
-    return const_cast<Trap*>(o ? trap(*o) : nullptr);
+    if (traps_.empty() && carriers_.empty() && billboards_.empty()) return nullptr;
+    return search(search, level_.gimk);
 }
 
 void Scene::update_ground()
@@ -235,6 +256,7 @@ void Scene::continue_from(const Scene& from)
     sky_x_ = from.sky_x_, sky_speed_ = from.sky_speed_, sky_fraction_ = from.sky_fraction_;
     set_conditions(c);
     for (Trap& t : traps_) t.reset();
+    for (Carrier& c : carriers_) c.reset();
     settle();
 }
 
@@ -411,7 +433,24 @@ void Scene::prepare(const Object& o)
     if (o.cls == "CPond") definition(o, kPondDefs);
     if (o.cls == "CVending" && vending(o)) sales_[&o];
     if (o.cls == "CTrap")
-        if (const uint32_t def = definition(o, kTrapDefs)) traps_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 0x18), o.x, o.y));
+        if (const uint32_t def = definition(o, kTrapDefs)) {
+            traps_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 0x18), o.x, o.y));
+            traps_.back().order = int(traps_.size() + carriers_.size());
+        }
+    if (o.cls == "CZeppelin")
+        if (const uint32_t def = definition(o, kZeppelinDefs)) {  // 0x44c0c0
+            const uint32_t picture = assets_.exe.u32(def + 0x18);
+            const Frame& f = frame_at(picture);
+            Rect box = picture_rect(picture, o.x, o.y);
+            if (!(assets_.exe.u32(def) & Carrier::kWholePicture) && !f.empty()) {
+                const Rect16 size = assets_.tile_rect(f[0].id);
+                box = {o.x + f[0].dx, o.y + f[0].dy, o.x + f[0].dx + size.w, o.y + f[0].dy + size.h};
+            }
+            carriers_.emplace_back(assets_.exe, def, o, box);
+            carriers_.back().order = int(traps_.size() + carriers_.size());
+        }
+    if (o.cls == "CBillboard")
+        if (const uint32_t def = definition(o, kBillboardDefs)) billboards_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 4), o.x, o.y));
     for (const Object& c : o.children) prepare(c);
 }
 
@@ -476,7 +515,8 @@ Scene::Look Scene::look(const Object& o)
         l.frame = &frame_at(definition(o, kExitDefs));
         state(condition(uint32_t(o.num.at("condition")), o.text.at("switch")) ? 0x80000000u : kState1);
     } else if (o.cls == "CBillboard") {  // 0x4424c9
-        indirect(kBillboardDefs, 4);
+        const Billboard* b = of(billboards_, o);
+        l.frame = &frame_at(b ? b->look() : 0);
     } else if (o.cls == "CBillNet") {
         l.frame = &frame_at(assets_.exe.u32(kNetBillboardFrames));
     } else if (o.cls == "CFarce") {  // 0x444b00
@@ -502,7 +542,8 @@ Scene::Look Scene::look(const Object& o)
         indirect(kVendingDefs, lit ? 12 : 8);
         state(lit ? kState3 : kState1);
     } else if (o.cls == "CZeppelin") {  // 0x44c13e
-        indirect(kZeppelinDefs, 0x18);
+        const Carrier* c = of(carriers_, o);
+        l.frame = &frame_at(c ? c->look() : 0);
     }
     return l;
 }
@@ -679,6 +720,15 @@ void Scene::draw_tree(const View& v, const Object& o)
         draw_frame(v, *l.frame, l.base, o.x + (t->struck == 1 ? -jolt : jolt), o.y + t->lift);
         t->struck = 0;
         t->gone = !t->health;
+    } else if (Carrier* c = o.cls == "CZeppelin" ? of(carriers_, o) : nullptr) {  // 0x44bf2a
+        const int jolt = c->struck ? 2 + int(machine_.frame & 1) : 0;
+        const bool up = c->health && c->is(Carrier::kTrembles) && !((uint32_t(c->x >> 2) + machine_.frame) & 3);
+        draw_frame(v, *l.frame, l.base, o.x + c->dx() + (c->struck == 1 ? -jolt : jolt), o.y + c->dy() + up);
+        c->struck = 0;
+    } else if (Billboard* b = o.cls == "CBillboard" ? of(billboards_, o) : nullptr) {  // 0x4421b8
+        const int jolt = b->struck ? 2 + int(machine_.frame & 1) : 0;
+        draw_frame(v, *l.frame, l.base, o.x + (b->struck == 1 ? -jolt : jolt), o.y);
+        b->struck = 0;
     } else if (l.visible) {
         draw_frame(v, *l.frame, l.base, o.x, o.y);
     }

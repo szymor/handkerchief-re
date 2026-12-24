@@ -120,12 +120,11 @@ exist yet.
 - [x] Vending machines
 - [x] Vehicles: robots, jumpers, tanks, cars, aircraft, submarines, gun posts
 - [x] Switches, traps, moving ground and water, falling rain
-- [ ] Airships (`CZeppelin`), billboards and key coins that can be shot, the enemies with
-  the definitions `0x47fe28` and `0x47f5f0`
-- [ ] Remaining special enemies (`CZSuprier`, `CZChicken`, `CChibi`, `CKeyMan0`, `CStepLR`,
-  `CCntner1`) and the bosses
+- [x] Airships, forts and the like (`CZeppelin`), billboards, small soldiers (`CChibi`) and
+  the volunteers (`CZSuprier`, `CZChicken`, `CKeyMan0`)
+- [ ] Remaining special enemies (`CStepLR`, `CCntner1`) and the bosses
 - [ ] Remaining scenes, save boxes and shops
-- [ ] Level order, all menus, saving, loading and the ending
+- [ ] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`)
 - [ ] Reading the original's save files
 
 **Done when** the game can be finished from New Game to the ending.

@@ -20,7 +20,7 @@ struct Weapon {  // for example 0x481498, the pistol
     int sound[2] = {};         // +0x52: fired by the player, by an enemy
     bool sound_loops = false;  // +0x50 bit 0: one long sound while it fires
     int bounce_sound = 0;      // +0x5a
-    int trap_sound = 0;        // +0x57: fired by a trap
+    int trap_sound = 0, carrier_sound = 0;  // +0x57, +0x56: fired by a trap or a carrier
     int wall_sound = 0, hit_sound[2] = {};  // +0x5b, +0x5e: flesh, vehicle; 0xff: none
     int life = 0;              // +0x60
     int own_life = 0;          // the ball's own, for a fan of shots
@@ -29,6 +29,7 @@ struct Weapon {  // for example 0x481498, the pistol
     uint32_t crew_look[2][3] = {};  // +0x78: the same when one, two or three fire it from a vehicle
     // The explosion at +0x4c, if there is one.
     bool explodes = false;
+    int blast_at = 0;          // whom it hurts when nobody fired it: 2 enemies, 4 the player's side
     uint32_t blast_kind = 0, blast_look = 0;
     Rect blast_area{};
     int blast_damage = 0, blast_step = 0;
@@ -129,7 +130,7 @@ struct Blast {
     int x = 0, y = 0;
     Rect area{};
     int damage = 0;      // +0x68
-    bool right = false;  // +0x70
+    int side = 0;        // +0x70: as in Actor::take_hit
     Animation anim;
     uint32_t frame = 0;
 };

@@ -625,8 +625,7 @@ found; it can only change sounds and when a guard shouts.
 
 **Check:** six recordings of the title's squad (299 to 899 ticks) and two of a player's ride (car
 and robot, 299 ticks each) agree, except for the width of a speech balloon (our font is
-wider). A jumper's ride agrees until an enemy that is not ported yet (`0x47fe28`) hits it
-(about tick 106). Not recorded: plane, submarine and gun posts used
+wider). A jumper's ride agrees as well. Not recorded: plane, submarine and gun posts used
 by the player, vehicles in rain, and a crew inside the player's vehicle. The original
 itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 
@@ -678,9 +677,52 @@ shots, camera and both random positions, also in heavy rain (two of 899 ticks). 
 them (`H1`) only the level random position differs, since airships use it. The camera
 stands up to 8 pixels off for a while after the player is put somewhere (up to 279 ticks),
 because the test moves the player at another point of the tick. The
-other ten contain airships or the enemies `0x47fe28` and `0x47f5f0`, or start with the
-boss's scene in `b0`. The rain's look comes from the code; it was not compared with a
-captured picture. Not ported: billboards (`0x4422b3`) and key coins (`0x447613`) can be shot.
+others were settled by the next section, except one that starts with the boss's scene in `b0`. The rain's look comes from the code; it was not compared with a
+captured picture.
+
+### Airships and forts (`CZeppelin`), billboards
+- One class for everything large that shoots and drops off soldiers: airships, forts,
+  submarines, buses, houses. Definitions `0x487eb0`, update `0x44b566`. `src/game/carrier.h`
+  names the fields.
+- Four guns take turns, four ticks apart, while somebody of the player's side is in sight.
+  The door opens four ticks after the last gun, every 64 ticks, and lets a small soldier out
+  (some only from the fifth world on).
+- Once destroyed it falls to pieces for 64 ticks, leaves bags and an item, and sets its switch.
+- Billboards (`0x4422b3`, definitions `0x485fc8`): when the last one that counts is gone, all
+  switches named `skey...` become 2 (`0x441d67`). Another kind sets `nurse`.
+- The money box (`CMapKey` type 4, `0x447613`) is only in `J0_A` and only counts shots of money.
+
+### Small soldiers (`CChibi`)
+- A colour for each world (`0x47ea30`, `0x489978`), no weapon. They explode when they touch the
+  other side (`0x436fde`).
+- When the first follower is one, shooting sends it off instead (message 9): it runs ahead for
+  up to 150 ticks (`0x443a14`), cannot be hurt, and explodes on contact.
+- Pieces of whoever explodes are shots of its side and hurt the other one (`0x425456`). Only
+  those of traps, carriers and houses are harmless.
+
+### Volunteers
+- Nurse (`CZSuprier`), hen (`CZChicken`) and key man (`CKeyMan0`) have no weapon and join when
+  they touch the player (`0x42e548`). Touching his followers is not enough (`0x424e7e`).
+- The first in the row being a nurse, she heals one of the others at a time by 0x10000 a tick
+  (`0x43168a`) and spends a quarter of that. Glucose fills her stock first. Her row on the
+  panel shows the stock as a second bar.
+- A key man speaks when he joins, and again whenever he becomes the first in the row. As long
+  as he waits he never turns into an enemy again (trait 0x100000).
+
+### More small rules
+- Whoever turns counts his first tick of waiting at once, so 124 ticks remain (`0x42dbc1`).
+- Soldiers placed looking right show their first picture for its full time, those looking
+  left only for one tick (`0x41d1e8`).
+- Who is shot dead leaves a flash that rises (definition +0x44).
+
+**Check:** 23 recordings (299 to 1199 ticks) agree in player, enemies, shots and items: eleven of
+the older ones, a jumper's ride, and new ones that meet each volunteer, shoot down a fort and
+shoot a billboard (one of them, `G1_A`, only up to its exit at tick 195). What is left are extra app random numbers in four of them, after many sounds
+at once or an explosion. In the first case the reason is probably that no copy of the footstep
+sound is free, so the original draws a new pitch every tick. Two older recordings (`C0_D`, `C0_C`)
+were useless, because the player had been put where he dies, and were made again elsewhere.
+Not recorded: sending off a small soldier (tried in the port only), and the
+last billboard of a level.
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is

@@ -24,6 +24,7 @@ struct Kind {
     int ammo;
     int reach = 80;  // answer to message 0x11: how far it stays from its target
 };
+constexpr uint32_t kSupplier = 0x47f4f8, kChicken = 0x47f5f0, kKeyMan = 0x47fe28;
 constexpr uint32_t kGhost = 0x47f9d0, kFriendGunner = 0x4807f8, kFriendBomber = 0x480700;
 constexpr uint32_t friend_of(int arms, bool strong) { return kFriendBomber + 0xf8 * uint32_t(arms - 1 + (strong ? 5 : 0)); }
 constexpr Kind kKinds[] = {
@@ -38,7 +39,26 @@ constexpr Kind kKinds[] = {
     {"CBLaser", 0x47f210, friend_of(3, true), 192, 100},
     {"CBBlaze", 0x47f308, friend_of(4, true), 192},
     {"CBBazooka", 0x47f400, friend_of(5, true), 192, 100},
+    {"CZSuprier", kSupplier, 0, 0xa00000},  // what it can heal, 1/65536
+    {"CZChicken", kChicken, 0, 0},
+    {"CKeyMan0", kKeyMan, 0, 0},
+    {"CChibi", kRunner, kRunner, 0},
     {"CGhost", kGhost, 0, 0}};
+// Those have no weapon and join the player when he touches them (0x42e548).
+bool willing(const Actor& a)
+{
+    const uint32_t def = a.def().va;
+    return def == kGhost || def == kSupplier || def == kChicken || def == kKeyMan;
+}
+// What it says when it dies, sees someone or is bored (message 0xb); below 0: as usual.
+int voice_of(const Actor& a, int when)
+{
+    const uint32_t def = a.def().va;
+    if (is_runner(def)) return 0xff;
+    if (def == kChicken) return 0x46 + when;
+    if (def == kSupplier || def == kKeyMan || def == kGhost) return when ? 0xff : 0x4b;
+    return -1;
+}
 // All vehicles behave alike (one class, 0x432db6). Sounds: the engine standing and
 // moving, a jump, climbing, turning round.
 struct Vehicle {
@@ -56,6 +76,13 @@ constexpr Vehicle kVehicles[] = {
     {"CDefence0", 0x483850, {0x26, 0xff, 0xff, 0xff, 0x2f}},
     {"CDefence1", 0x483948, {0x26, 0xff, 0x2a, 0xff, 0x2f}},
     {"CBossA", 0x483a40, {0x36, 0x36, 0x2a, 0xff, 0x2f}}};
+constexpr int kRunnerHealth = 0x100000, kSentTicks = 150;
+constexpr uint32_t kRunnerBlast = 0x486668, kSentBlast = 0x486690;
+uint32_t runner_def(const Exe& exe, int world)  // 0x436e08: a colour for each world
+{
+    const uint32_t color = exe.u32(0x489978 + 4 * uint32_t(std::clamp(world, 0, 9)));
+    return exe.u32(0x47ea30 + 4 * color);
+}
 const Vehicle* vehicle_named(const std::string& name)
 {
     const auto v = std::find_if(std::begin(kVehicles), std::end(kVehicles), [&](const Vehicle& i) { return name == i.name; });
@@ -183,7 +210,7 @@ void Play::start_demo()
         a.right = false;
         a.reset_trail();
         a.anim.select(motions_, a.right, false);
-        a.anim.left = 1;
+        if (!a.right) a.anim.left = 1;
         squad_.push_back({next_id_++, std::move(a), PostControl(PostControl::Area, no_post()), ammo, ammo});
     }
 }
@@ -219,7 +246,7 @@ void Play::enter(const std::string& level)  // 0x425fc3
 {
     const Scene& from = here_->scene;
     for (Actor& a : here_->wrecks) quiet(a);
-    quiet_pools();
+    quiet_scene();
     Place& next = load(level);
     next.scene.continue_from(from);
     here_ = &next;
@@ -233,6 +260,8 @@ void Play::enter(const std::string& level)  // 0x425fc3
     items_.clear();
     debris_.clear();
     loose_blasts_.clear();
+    for (Soldier& s : sent_) quiet(s.actor);
+    sent_.clear();
     if (here_->farce) here_->farce->met = false;
     sign_ = nullptr;
     sign_ticks_ = 0;
@@ -266,7 +295,7 @@ void Play::play_music(int id)  // 0x452439
 
 void Play::Place::bury(Actor&& who, int side)
 {
-    if (who.def().va == kGhost) return;  // 0x4394bd
+    if (who.def().va == kGhost || is_runner(who.def().va)) return;  // 0x4394bd, 0x436fde
     who.turn_coat();
     who.bearer = nullptr;
     who.status |= 2;
@@ -279,7 +308,6 @@ void Play::Place::bury(Actor&& who, int side)
 // 0x445df3, 0x43dd53: every tick, since a switch may call more enemies later.
 void Play::spawn()
 {
-    const int world = std::tolower(level()[0]) - 'a';  // 0x4263ec
     for (const Object& m : here_->scene.level().enemies.children) {
         if (here_->spawned.count(&m) || !here_->scene.condition(uint32_t(m.num.at("a")), m.text.at("name"))) continue;
         const uint32_t flags = uint32_t(m.num.at("flags"));
@@ -298,7 +326,7 @@ void Play::spawn()
                                           [&](const auto& c) { return m.text.at("controller") == c.first; });
         if ((!kind && !empty) || control == std::end(kControls)) continue;
         // As many followers as the mark says, or as usual in this world.
-        const int count = m.num.at("count") ? m.num.at("count") : int(assets_.exe.u32(kUsualFollowers + 4 * uint32_t(world)));
+        const int count = m.num.at("count") ? m.num.at("count") : int(assets_.exe.u32(kUsualFollowers + 4 * uint32_t(world())));
         const PostControl c(control->second, post_of(m));
         // 0x445fea: the mark can stand on moving ground.
         const auto height = flags & 0x20 ? here_->scene.switches().height(m.text.at("name")) : std::nullopt;
@@ -310,7 +338,7 @@ void Play::spawn()
             a.reset_trail();
             a.right = flags & 1;
             a.anim.select(motions_, a.right, false);
-            a.anim.left = 1;  // the first picture is only a glimpse
+            if (!a.right) a.anim.left = 1;  // then the first picture is only a glimpse (0x41d1e8)
             return a;
         };
         if (empty) {
@@ -319,7 +347,11 @@ void Play::spawn()
             continue;
         }
         const auto recruit = [&](Soldiers& list, const Kind& k, bool turns) {
-            Actor a = place(k.def);
+            Actor a = place(k.def == kRunner ? runner_def(assets_.exe, world()) : k.def);
+            if (k.def == kRunner) {
+                a.status |= 0x2000;
+                a.health = kRunnerHealth;
+            }
             a.reach = k.reach;
             if (turns) a.hit |= 0x100;  // it waits for the player from the start
             equip(a);
@@ -334,7 +366,7 @@ void Play::spawn()
             if (flags & 4) s.actor.hit |= 0x200;
         }
         muster(here_->enemies.back());
-        if (kind->def == kGhost && m.text.count("message")) {  // CCastMKsp, 0x44691e
+        if ((kind->def == kGhost || kind->def == kKeyMan) && m.text.count("message")) {  // CCastMKsp, 0x44691e
             Soldier& s = here_->enemies.back();
             s.speech_tiles = assets_.exe.lookup(0x486608, m.text.at("color")).value_or(0x8145);
             if (const auto id = assets_.exe.lookup(0x486530, m.text.at("message"))) s.speech = assets_.exe.resource_string(*id);
@@ -353,7 +385,7 @@ void Play::spawn()
 // An enemy's weapon. The pistol of a bomber is for its leader only (0x42f98c).
 void Play::equip(Actor& a)
 {
-    if (a.def().va == kGhost) return;  // 0x4320af
+    if (willing(a) || is_runner(a.def().va)) return;  // 0x4320af, 0x431883, 0x438caf
     (throws_bombs(a) ? a.bombs : a.weapon) = armoury_.get(a.def().weapon);
 }
 
@@ -369,6 +401,7 @@ void Play::muster(Soldier& leader)
         const Actor* const first = leader.followers.empty() ? nullptr : &leader.followers.front().actor;
         head.bombs = first && throws_bombs(*first) ? first->bombs : nullptr;
     }
+    head.sends = !leader.followers.empty() && is_runner(leader.followers.front().actor.def().va) ? &leader.followers.front().sent : nullptr;
     if (leader.rider) man(leader);
 }
 
@@ -387,6 +420,7 @@ void Play::man(Soldier& s)
 {
     s.actor.weapon = s.rider->weapon;
     s.actor.bombs = s.rider->bombs;
+    s.actor.sends = s.rider->sends;
     s.actor.reach = s.rider->reach;
     s.actor.bearer = nullptr;
     s.actor.crew = arms_in(s.followers);
@@ -400,7 +434,7 @@ void Play::spawn_vehicle(const Object& m)
         a.status |= 0x201;
         a.right = m.num.at("flags") & 1;
         a.anim.select(motions_, a.right, false);
-        a.anim.left = 1;
+        if (!a.right) a.anim.left = 1;
         return a;
     };
     here_->enemies.push_back({next_id_++, crew(kBossTruck), PostControl(PostControl::Area, post_of(m))});
@@ -454,7 +488,7 @@ void Play::step_out(Soldiers::iterator v)
 {
     Actor& a = v->actor;
     if (v->rider) {
-        const auto who = here_->enemies.insert(v, {v->id, std::move(*v->rider), v->control, v->ammo, v->ammo_max, 0, {}, 0, {}, v->scripted, v->role});
+        const auto who = here_->enemies.insert(v, {v->id, std::move(*v->rider), v->control, v->ammo, v->ammo_max, 0, {}, 0, 0, {}, v->scripted, v->role});
         who->followers = std::move(v->followers);
         park(std::move(a), who->actor, who->followers);
         muster(*who);
@@ -473,6 +507,7 @@ void Play::abandon(Actor& a)
     a.reset_trail();
     a.turn_coat();
     a.weapon = a.bombs = nullptr;
+    a.sends = nullptr;
     a.rounds = a.bomb_rounds = nullptr;
     a.alarm = 0;
     a.status |= 0x80;
@@ -525,7 +560,7 @@ void Play::update_vehicles()
 }
 
 // 0x43360f: nobody survives in the vehicle itself, but its rider does.
-void Play::wreck(Actor&& a)
+void Play::wreck(Actor&& a, int list)
 {
     constexpr size_t kMostWrecks = 9;
     quiet(a);
@@ -533,7 +568,7 @@ void Play::wreck(Actor&& a)
     a.status |= 2;
     a.reset_trail();
     a.alarm = 0;
-    blow_up(a);
+    blow_up(a, 8, list);
     shake(12, Quaking);
     sound_at(0x1e, a.body.x, a.body.y);
     auto& wrecks = here_->wrecks;  // 0x425538
@@ -595,12 +630,20 @@ void Play::drive(Actor& a)
 }
 
 // 0x41e92a: a flash and eight pieces.
-void Play::blow_up(const Actor& a)
+void Play::blow_up(const Actor& a, int pieces, int list, uint32_t blast)  // 0x41e92a
 {
-    if (!a.def().wreck_flash) return;
-    flash(a.def().wreck_flash, a.body.x, a.body.y);
+    if (blast) {
+        Shot s;
+        s.weapon = armoury_.blast(blast);
+        loose_blasts_.emplace_back(motions_, s, a.body.x, a.body.y);
+        loose_blasts_.back().side = a.right ? 1 : -1;
+    } else if (!a.def().wreck_flash) {
+        return;
+    } else {
+        flash(a.def().wreck_flash, a.body.x, a.body.y);
+    }
     const Rect r = a.body.rect();
-    for (int i = 0; i < 8; ++i) throw_piece((r.left + r.right) / 2, (r.top + r.bottom) / 2, a.result & 0x2000);
+    for (int i = 0; i < pieces; ++i) throw_piece((r.left + r.right) / 2, (r.top + r.bottom) / 2, a.result & 0x2000, list);
     sound_at(0x1e, a.body.x, a.body.y);
 }
 
@@ -640,10 +683,12 @@ void Play::splash(const Actor& a)
 Squad Play::squad()
 {
     Squad all;
-    if (!player_.health) return all;
-    all.push_back(&player_);
-    if (rider_) return all;
-    for (Soldier& s : squad_) all.push_back(&s.actor);
+    if (player_.health) {
+        all.push_back(&player_);
+        if (!rider_)
+            for (Soldier& s : squad_) all.push_back(&s.actor);
+    }
+    for (Soldier& s : sent_) all.push_back(&s.actor);
     return all;
 }
 
@@ -664,6 +709,7 @@ void Play::join(Soldiers& from, Soldiers::iterator who, bool turned)
     a.history_at = 0;
     a.status = (a.status & ~0x80u) | 0xc000;
     a.weapon = a.bombs = nullptr;
+    a.sends = nullptr;
     if (turned) {
         a.hit |= 0x800;
         a.stunned = 12;
@@ -709,6 +755,7 @@ void Play::arm()
     me.bombs = nullptr;
     me.rounds = me.bomb_rounds = nullptr;
     me.bearer = nullptr;
+    me.sends = !squad_.empty() && is_runner(squad_.front().actor.def().va) ? &squad_.front().sent : nullptr;
     Actor* const last = squad_.empty() ? nullptr : &squad_.back().actor;
     me.bearer = last;
     for (Soldier& s : squad_) {
@@ -733,6 +780,7 @@ void Play::arm()
     if (!rider_) return;
     player_.weapon = me.weapon;
     player_.bombs = me.bombs;
+    player_.sends = me.sends;
     player_.rounds = me.rounds;
     player_.bomb_rounds = me.bomb_rounds;
     player_.bearer = nullptr;
@@ -782,15 +830,17 @@ void Play::update_waiting()  // the end of 0x42dbc1
     for (auto at = here_->waiting.begin(); at != here_->waiting.end();) {
         const auto s = at++;
         Actor& a = s->actor;
+        tend_runner(a);
         a.begin_tick();
         a.leave_trail(a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }));
         splash(a);
         a.status &= ~0x200u;
         a.end_tick();
         a.status |= 0xc000;
-        if (--s->ticks) continue;
+        if ((a.def().traits & 0x100000) || --s->ticks) continue;  // some wait for ever
         a.status = (a.status & ~0x80u) | 0x201;
         s->control = PostControl(tick_ & 1 ? PostControl::Chase : PostControl::Earth, no_post());
+        s->control.stand_at(a.body);
         here_->enemies.splice(here_->enemies.end(), here_->waiting, s);
     }
 }
@@ -811,6 +861,19 @@ void Play::update_squad()  // 0x4196af
     for (auto at = squad_.begin(); at != squad_.end();) {
         const auto s = at++;
         Actor& a = s->actor;
+        if (is_runner(a.def().va)) {  // 0x436fde
+            tend_runner(a);
+            if (std::exchange(s->sent, false) && !(a.effects & 0x10)) {
+                a.right = player_.right;
+                sound_at(0x50, a.body.x, a.body.y);
+                a.bearer = nullptr;
+                s->control = PostControl(PostControl::Sent, no_post());
+                s->control.start_run(a, kSentTicks, machine_);
+                sent_.splice(sent_.end(), squad_, s);
+                arm();
+                continue;
+            }
+        }
         const bool ghost = a.def().va == kGhost;
         if (ghost && !(a.status & 0x200) && ++s->ticks > kGhostLife) a.health = 0;  // 0x4394bd
         // Each walks in the steps of the one before it.
@@ -829,10 +892,102 @@ void Play::update_squad()  // 0x4196af
             continue;
         }
         finish_tick(a, stood, int(std::distance(s, squad_.end())));
+        const bool first = s == squad_.begin();
         if (!s->speech.empty() && a.health && (a.result & 0x2003) == 3) {  // 0x431eb8
-            sound_at(0x43, a.body.x, a.body.y, 0, any_pitch());
-            say(a.body.x, a.body.y - 32, std::exchange(s->speech, {}), s->speech_tiles, 400, 0, -0x5555);
+            if (!s->speech_wait) {
+                sound_at(0x43, a.body.x, a.body.y, 0, any_pitch());
+                say(a.body.x, a.body.y - 32, s->speech, s->speech_tiles, 400, 0, -0x5555);
+                s->speech_wait = -1;
+            } else if (!first) {
+                s->speech_wait = 25;
+            } else if (s->speech_wait > 0) {
+                --s->speech_wait;
+            }
         }
+        if (a.def().va == kSupplier) supply(*s, first);
+    }
+}
+
+// The first in the row heals one of the others at a time (0x43168a).
+void Play::supply(Soldier& s, bool first)
+{
+    Actor& a = s.actor;
+    Actor* who = nullptr;
+    int id = kPlayerId;
+    if (first && s.ammo && (a.result & 0x20002003) == 3) {
+        const auto ill = [](const Actor& o) { return o.max_health - o.health > 0x10000; };
+        if (ill(player_)) who = &player_;
+        for (auto o = squad_.begin(); !who && o != squad_.end(); ++o)
+            if (ill(o->actor)) who = &o->actor, id = o->id;
+    }
+    if (!who) {
+        if (a.status & 0x1000) a.hit |= 0x400;
+        if (a.engine) sounds_.fade(std::exchange(a.engine, 0), -600);
+        return;
+    }
+    who->change_health(0x10000);
+    if (!(tick_ & 7)) {
+        flash(kHealed, who->body.x, who->body.y);
+        effects_.back().follows = id;
+        effects_.back().behind = true;
+        if (!(tick_ & 15)) who->hit |= 0x1000;
+    }
+    s.ammo = std::max(s.ammo - 0x4000, 0);
+    if (a.status & 0x1000) return;
+    a.hit |= 0x800;
+    if (!a.engine) start_loop(a.engine, 0x3e, a.body, -200, 0x1000);
+}
+
+int Play::world() const { return std::tolower(level()[0]) - 'a'; }  // 0x4263ec
+
+Actor Play::runner(int x, int y, bool right)  // 0x436dc3
+{
+    Actor a(motions_, runner_def(assets_.exe, world()), x, y);
+    a.status |= 0x2201;
+    a.health = kRunnerHealth;
+    a.right = false;
+    a.reset_trail();
+    a.right = right;
+    a.anim.select(motions_, right, false);
+    if (!a.right) a.anim.left = 1;
+    return a;
+}
+
+// Those who run into someone from the other side explode (0x436fde).
+void Play::tend_runner(Actor& a)
+{
+    if (!is_runner(a.def().va)) return;
+    const bool enemy = a.status & 0x200;
+    if (!enemy) {
+        a.set_definition(kRunner);
+        if (!(a.floor & 0x40)) a.status &= ~0x2000u;  // solid things stop it, once it is out of them
+    }
+    if (a.status & 0x80) return;
+    Soldiers::iterator leader, who;
+    if (enemy ? first_at(squad(), a.body.rect()) : a.status & 1 ? first_enemy(a.body.rect(), leader, who) : nullptr) a.health = 0;
+}
+
+void Play::update_sent()
+{
+    for (auto at = sent_.begin(); at != sent_.end();) {
+        const auto s = at++;
+        Actor& a = s->actor;
+        tend_runner(a);
+        const Rect stood = a.body.rect();
+        a.begin_tick();
+        a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t floor, uint32_t now) {
+            const uint32_t action = s->control.decide(a, floor, now, {}, tick_, machine_);
+            if (s->control.gives_up) a.health = 0;
+            return action;
+        }));
+        splash(a);
+        a.status = (a.status & ~0x200u) | 0x101;
+        if (!a.health) {
+            die(a);
+            sent_.erase(s);
+            continue;
+        }
+        finish_tick(a, stood, 1);
     }
 }
 
@@ -1030,6 +1185,7 @@ void Play::take(const ItemDef& item, int amount)
         value += used;
         amount -= used;
         sparkle(kHealed, id);
+        (id == kPlayerId ? player_ : *const_cast<Actor*>(find_friend(id))).hit |= 0x1000;  // 0x42e3f1
         const Body& b = find_friend(id)->body;
         sound_at(0x3e, b.x, b.y);
     };
@@ -1045,7 +1201,10 @@ void Play::take(const ItemDef& item, int amount)
     case ItemDef::Cold:
         heal(player_, kPlayerId);
         for (Soldier& s : squad_)
-            if (amount) heal(s.actor, s.id);
+            if (amount) {
+                if (item.kind == ItemDef::Glucose && s.actor.def().va == kSupplier) refill(s.ammo, s.ammo_max, s.id);  // 0x4319a4
+                if (amount) heal(s.actor, s.id);
+            }
         break;
     case ItemDef::Grenades:
     case ItemDef::Bullets:
@@ -1166,17 +1325,22 @@ void Play::die(Actor& who)  // 0x42df5e, 0x43951a
 {
     const bool ghost = who.def().va == kGhost;
     quiet(who);
+    if (who.def().wreck_flash && (who.result & 0xc000000)) {  // it was shot
+        const Rect r = who.body.rect();
+        flash(who.def().wreck_flash, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        effects_.back().rises = true;
+        effects_.back().vy = -0x20000;
+    }
     drop_items(assets_.exe, item_flight_, who, items_, machine_);
     flash(ghost ? kGhostSoul : kRisingSoul, who.body.x, who.body.y - (ghost ? 0 : 16));
     effects_.back().rises = effects_.back().behind = true;
     effects_.back().ticks = ghost ? -1 : 75;
     const int pitch = any_pitch();
     int voice = who.def().flags & 0x1000 ? 0x4b : 0x4c;  // 0x42ee30
-    if (&who != &player_) {
-        voice = machine_.random() & 1;
-        voice = !ghost ? 0x49 + voice : voice ? 0xff : 0x4b;
-    }
+    if (&who != &player_) voice = voice_of(who, 0);
+    if (voice < 0) voice = 0x49 + (machine_.random() & 1);
     sound_at(voice, who.body.x, who.body.y, 0, pitch);
+    if (is_runner(who.def().va)) blow_up(who, 4, who.status & 0x200 ? 0 : 1, who.status & 0x200 ? kRunnerBlast : who.status & 1 ? kSentBlast : 0);  // 0x437149
 }
 
 // 0x41b85c: the end of a long sound.
@@ -1192,20 +1356,22 @@ void Play::quiet(Actor& a)
         if (*handle) sounds_.stop(std::exchange(*handle, 0));
 }
 
-void Play::quiet_pools()
+void Play::quiet_scene()
 {
     for (Scene::Pool& p : here_->scene.pools())
         for (uint32_t* handle : {&p.flow, &p.splash})
             if (*handle) sounds_.stop(std::exchange(*handle, 0));
+    for (Carrier& c : here_->scene.carriers())  // 0x44c087
+        if (c.noise) sounds_.stop(std::exchange(c.noise, 0));
 }
 
 void Play::silence()
 {
-    quiet_pools();
+    quiet_scene();
     if (charge_handle_) sounds_.stop(std::exchange(charge_handle_, 0));
     quiet(player_);
     for (Actor& a : here_->wrecks) quiet(a);
-    for (Soldiers* all : {&here_->enemies, &here_->waiting, &squad_})
+    for (Soldiers* all : {&here_->enemies, &here_->waiting, &squad_, &sent_})
         for (Soldier& s : *all) {
             quiet(s.actor);
             for (Soldier& f : s.followers) quiet(f.actor);
@@ -1407,7 +1573,7 @@ void Play::update_shots(int list)
                 return true;
             }
         }
-        if (strike_farce(s, list) || (list && strike_trap(s))) return true;
+        if (strike_farce(s, list) || (list && strike_thing(s))) return true;
         const Shot::End end = s.land(motions_, here_->scene.rock());
         if (s.bounced_now) bounce(s);
         finish(s, list, end);
@@ -1428,7 +1594,7 @@ void Play::burn(const Blast& b, bool enemies, bool friends)
     Soldiers::iterator leader, who;
     Actor* a = enemies ? first_enemy(b.area, leader, who) : nullptr;
     if (!a && friends) a = first_at(squad(), b.area);
-    if (a && b.damage && a->touches(b.area)) a->take_hit(b.weapon->blast_kind, b.damage, b.right, here_->scene.conditions().rain);
+    if (a && b.damage && a->touches(b.area)) a->take_hit(b.weapon->blast_kind, b.damage, b.side, here_->scene.conditions().rain);
 }
 
 // Who a shot or a blast there meets: the first in the original's lists, where the
@@ -1450,8 +1616,10 @@ void Play::shout(const Actor& who, PostControl& control, int x, int y)  // messa
     if (control.voice() == PostControl::Silent || !who.health) return;
     const int pitch = any_pitch();
     if (who.def().traits & kVehicle) return;  // nobody is heard from inside a vehicle
-    const int other = machine_.random() & 1;
-    sound_at(control.voice() == PostControl::Alert ? 0x43 : 0x44 + other, x, y, 0, pitch);
+    const bool alert = control.voice() == PostControl::Alert;
+    int voice = voice_of(who, alert ? 1 : 2);
+    if (voice < 0) voice = (machine_.random() & 1) + 0x44, voice = alert ? 0x43 : voice;
+    sound_at(voice, x, y, 0, pitch);
 }
 
 void Play::press(Actor& a, Actor* target)
@@ -1473,6 +1641,8 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
     for (auto at = row.begin(); at != row.end();) {
         const auto s = at++;
         Actor& a = s->actor;
+        s->sent = false;
+        tend_runner(a);
         const Rect stood = a.body.rect();
         a.begin_tick(ahead);
         a.leave_trail(a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, ahead), ahead);
@@ -1487,15 +1657,26 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
             continue;
         }
         if (a.hit & 0x300) {
-            turn(leader, s);
+            --turn(leader, s)->ticks;
             continue;
         }
         Actor* near = first_at(squad(), a.body.rect());
-        press(a, scene_runs() ? nullptr : near);
+        const bool meek = willing(a);
+        press(a, meek || scene_runs() || is_runner(a.def().va) ? nullptr : near);
         finish_tick(a, stood, 0);
+        if (welcome(a)) {
+            join(here_->waiting, turn(leader, s), true);
+            continue;
+        }
         ahead = &a;
         ++place_;
     }
+}
+
+// Only touching the leader counts, not the others in the row (0x424e7e).
+bool Play::welcome(const Actor& a) const
+{
+    return willing(a) && a.health && !rider_ && squad_.size() < 15 && player_.touches(a.body.rect());
 }
 
 void Play::update_enemies()
@@ -1505,7 +1686,8 @@ void Play::update_enemies()
         const auto e = at++;
         place_ = ++place;
         Actor& a = e->actor;
-        const bool ghost = a.def().va == kGhost;
+        const bool ghost = a.def().va == kGhost, meek = willing(a);
+        tend_runner(a);
         const Squad targets = squad();
         const Rect stood = a.body.rect();
         const bool vehicle = a.def().traits & kVehicle;
@@ -1515,6 +1697,7 @@ void Play::update_enemies()
         a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t floor, uint32_t now) {
             const int x = e->control.last_x, y = e->control.last_y;
             const uint32_t action = e->scripted ? 0 : e->control.decide(a, floor, now, targets, tick_, machine_);
+            if (e->control.gives_up) a.health = 0;
             if (!e->scripted) shout(a, e->control, x, y);
             return direct(a, Role(e->role), action);
         }, {}, nullptr, [&] { return boards = vehicle_at(a) != here_->vehicles.end(); }));
@@ -1538,9 +1721,9 @@ void Play::update_enemies()
                 e->rider.reset();
                 climb_out(lost, a, e->followers);
                 muster(*e);
-                wreck(Actor(lost));
+                wreck(Actor(lost), 0);
             } else {
-                wreck(std::move(a));
+                wreck(std::move(a), 0);
                 here_->enemies.erase(e);
                 --place;
             }
@@ -1564,22 +1747,27 @@ void Play::update_enemies()
             continue;
         }
         if (!vehicle && (a.hit & 0x300)) {
-            if (turn(e, e) == e) continue;
+            if (turn(e, e) == e) {
+                --e->ticks;  // its wait starts at once
+                continue;
+            }
             a.turn_coat();
             update_followers(e, nullptr);
             continue;
         }
         Actor* near = first_at(targets, a.body.rect());
-        if (!vehicle) press(a, ghost || scene_runs() ? nullptr : near);
+        if (!vehicle) press(a, meek || scene_runs() || is_runner(a.def().va) ? nullptr : near);
         finish_tick(a, stood, int(e->followers.size()) + 1);
         if (vehicle) {
             if (e->rider) drive(a);
             continue;
         }
-        if (ghost && near && !rider_ && squad_.size() < 15)
-            join(here_->enemies, e, true);  // 0x42e548
-        else if (!e->followers.empty())
-            update_followers(e, &a);
+        if (!e->followers.empty()) update_followers(e, &a);
+        if (!welcome(a)) continue;  // 0x42e548
+        if (e->followers.empty())
+            join(here_->enemies, e, true);
+        else
+            join(here_->waiting, turn(e, e), true);
     }
 }
 
@@ -1675,7 +1863,7 @@ void Play::tick(uint32_t input)  // 0x424c01
     update_farce();
     update_effects();
     std::erase_if(loose_blasts_, [&](Blast& b) {  // 0x416f82
-        burn(b, true, true);
+        burn(b, b.weapon->blast_at != 4, b.weapon->blast_at != 2);
         return !b.update(motions_);
     });
     update_debris();
@@ -1693,6 +1881,7 @@ void Play::tick(uint32_t input)  // 0x424c01
     update_enemies();
     update_player(input);
     update_squad();
+    update_sent();
     update_shake();
 }
 
@@ -1790,7 +1979,7 @@ void Play::ride(uint32_t input)
         rider_.reset();
         if (lost) {
             climb_out(vehicle, player_, squad_);
-            wreck(std::move(vehicle));
+            wreck(std::move(vehicle), 1);
         } else {
             park(std::move(vehicle), player_, squad_);
             abandon(here_->vehicles.front());
@@ -1895,6 +2084,7 @@ void Play::draw(Canvas& canvas)
         person(e.actor);
     }
     draw_player(canvas);
+    for (const Soldier& s : sent_) person(s.actor);
     for (const auto& list : shots_)
         for (const Shot& s : list) sprite(s.frame, 0, s.body.x, s.body.y);
     for (const auto& list : blasts_)
@@ -1919,7 +2109,10 @@ void Play::draw(Canvas& canvas)
     std::vector<Hud::Row> rows{{&player_}};
     if (rider_ && !squad_.empty()) rows[0] = {&player_, squad_.front().ammo, squad_.front().ammo_max, arms_of(squad_.front().actor.def().va)};  // 0x433bd6
     if (!rider_)
-        for (const Soldier& s : squad_) rows.push_back({&s.actor, s.ammo, s.ammo_max, arms_of(s.actor.def().va)});
+        for (const Soldier& s : squad_) {
+            const bool heals = s.actor.def().va == kSupplier;
+            rows.push_back({&s.actor, s.ammo >> (heals ? 16 : 0), s.ammo_max >> (heals ? 16 : 0), arms_of(s.actor.def().va), heals});
+        }
     hud_.draw(canvas, machine_, rows, weapon_kind(), money_, std::clamp(level()[0] - 'a', 0, 9), scene_runs());
 }
 

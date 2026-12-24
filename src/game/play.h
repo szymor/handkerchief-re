@@ -49,12 +49,14 @@ private:
         PostControl control;    // of an enemy
         int ammo = 0, ammo_max = 0;  // +0x118, +0x11c; only counted for followers
         int ticks = 0;          // until a waiting one is an enemy again; how long a ghost has followed
-        std::string speech = {};  // of a ghost: what it says once it has joined
+        std::string speech = {};  // of a ghost or key man: what it says once it has joined
+        int speech_wait = 0;    // +0x11c: only the first in the row speaks
         uint32_t speech_tiles = 0;
         std::optional<Actor> rider = {};  // +0x114: of a vehicle
         bool scripted = false;  // CCtrlDefn: does nothing by itself
         int role = 0;           // in a scene: bits 24-27 of the mark's flags
         std::list<Soldier> followers = {};  // of an enemy, in the order they walk
+        bool sent = false;      // a small soldier: goes off alone now (+0x118)
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -99,7 +101,7 @@ private:
     void press(Actor& enemy, Actor* target);  // hurts whom it touches
     void hush(Actor& a);
     void quiet(Actor& a);
-    void quiet_pools();
+    void quiet_scene();
     void finish_tick(Actor& a, const Rect& stood, int row);
     void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
@@ -109,9 +111,22 @@ private:
     void update_farce();
     void draw_farce(Canvas& canvas);
     bool strike_farce(const Shot& s, int list);
-    bool strike_trap(const Shot& s);
+    bool strike_thing(const Shot& s);
+    bool strike_trap(Trap& t, const Shot& s);
+    bool strike_carrier(Carrier& c, const Shot& s);
+    bool strike_billboard(Billboard& b, const Shot& s);
+    void update_carrier(Carrier& c);
+    void run_carrier(Carrier& c, int x, int y);
+    void wreck_bang(int x, int y, int from_x, int from_y);
+    void smoulder(int x, int y);
+    Actor runner(int x, int y, bool right);
+    void tend_runner(Actor& a);
+    void update_sent();
+    void supply(Soldier& s, bool first);
+    int world() const;
     void end_at_thing(const Shot& s, int list);
     void update_traps();
+    void update_trap(Trap& t);
     void hit_trap(Trap& t, const Shot& s);
     void fire(Trap& t);
     void blow_up(const Trap& t, bool anywhere);
@@ -158,13 +173,13 @@ private:
     std::list<Actor>::iterator vehicle_at(const Actor& who);
     Actor take_vehicle(Actor& who);
     void abandon(Actor& a);
-    void wreck(Actor&& a);
+    void wreck(Actor&& a, int list);
     void ride(uint32_t input);
-    void throw_piece(int x, int y, bool wet = false);
+    void throw_piece(int x, int y, bool wet = false, int list = -1);
     void drive(Actor& a);
     void splash(const Actor& a);
     void smoke(const Actor& a, int mask, uint32_t look, uint32_t wet_look, int vy);
-    void blow_up(const Actor& a);
+    void blow_up(const Actor& a, int pieces, int list, uint32_t blast = 0);  // `list`: as for shots, or -1
     void draw_vehicle(Canvas& canvas, const Actor& a, bool manned, int place);
     Squad squad();  // who of the player's side can be hit
     const Actor* find_friend(int id) const;
@@ -194,6 +209,7 @@ private:
     void burn(const Blast& b, bool enemies, bool friends);
     void burst(const Shot& s, int list, int x, int y);
     void update_enemies();
+    bool welcome(const Actor& a) const;  // a volunteer who touches the player
     void fire(Actor& who, int list, int owner);
     void launch(Actor& who, const std::vector<Launch>& volley, const Weapon& weapon, int list, int owner);
     void flash(uint32_t sequence, int x, int y);
@@ -221,6 +237,7 @@ private:
     Actor player_;  // or the vehicle the player is in
     std::optional<Actor> rider_;  // the player, while inside one
     Soldiers squad_;  // followers, in the order they walk; the first lends its weapon
+    Soldiers sent_;  // small soldiers on their way to the enemy
     int next_id_ = kPlayerId + 1;
     int followers_before_ = 0;
     const Object* sign_ = nullptr;  // which the player stands at

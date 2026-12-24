@@ -61,6 +61,9 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
     if (bars.who != &a) bars = {&a, {}, {}};
     uint32_t face = a.def().face_tile, look = a.def().status_tile;
     if ((a.status & 0x400) && !(a.def().traits & 0xc0000)) look = a.def().va == kGhost ? 0x10008012 : kRejoicing + (place ? 0 : 0x80001b6);  // 0x42e388, 0x4395c1
+    if ((a.status & 0x400) && is_runner(a.def().va)) look = a.def().status_tile + 1;  // 0x4371ce
+    if ((a.status & 0x400) && a.def().va == 0x47f5f0) look = 0x1000800e;  // 0x438d2c
+    if ((a.status & 0x400) && a.def().va == 0x47fe28) look = 0x10008010;  // 0x43205c
     int color = kHealthy;
     if (!a.health)
         face = look = kDead;
@@ -74,14 +77,15 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
         const Rect16 r = assets_.tile_rect(id);
         assets_.draw_tile(canvas, id, x + at_x - (centred ? r.w / 2 : 0), y + at_y - (above ? r.h : 0));
     };
-    if (place == 1 && row.ammo) tile(kPointer, 12, 0, false, false);  // lends its weapon
+    if (row.heals) tile(0x8006, 0x40, 7, true, false);  // 0x43192c
+    if (place == 1 && row.ammo && !row.heals) tile(kPointer, 12, 0, false, false);  // lends its weapon
     if (place)
         tile(face, 0x40, -4, true, false);
     else
         tile(face, 0x80, 0x12, false, false);
     tile(look, place ? 0x70 : 0x40, 0xf, true, true);
     draw_bar(canvas, machine, bars.health, x + 0x80, y + 2, a.max_health >> 16, a.health >> 16, place ? 5 : 6, color, 0x15, 125);
-    draw_bar(canvas, machine, bars.ammo, x + 0x80, y + 10, row.ammo_max, row.ammo, 3, kAmmo[row.arms], 0x1f, 25);
+    draw_bar(canvas, machine, bars.ammo, x + 0x80, y + 10, row.ammo_max, row.ammo, 3, row.heals ? 0xcb : kAmmo[row.arms], 0x1f, 25);
 }
 
 void Hud::draw_bar(Canvas& canvas, const Machine& machine, Bar& bar, int x, int y, int full, int now, int height, int color, int empty,

@@ -29,6 +29,7 @@ Weapon load_weapon(const Exe& exe, uint32_t va)
         load_blast(exe, blast, w);
     }
     w.trap_sound = byte(va + 0x57);
+    w.carrier_sound = byte(va + 0x56);
     w.bounce_sound = byte(va + 0x5a);
     w.wall_sound = byte(va + 0x5b);
     w.damage = i32(va + 0x64);
@@ -57,6 +58,7 @@ void load_blast(const Exe& exe, uint32_t va, Weapon& w)
 {
     const auto i32 = [&](uint32_t at) { return int(exe.u32(va + at)); };
     w.explodes = true;
+    w.blast_at = i32(0);
     w.blast_kind = exe.u32(va + 4);
     w.blast_look = exe.u32(va + 8);
     w.blast_area = {i32(0x10), i32(0x14), i32(0x18), i32(0x1c)};
@@ -222,7 +224,7 @@ Shot::End Shot::land(const Motions& motions, const Rock& rock)
 }
 
 Blast::Blast(const Motions& motions, const Shot& s, int at_x, int at_y)
-    : weapon(s.weapon), x(at_x), y(at_y), damage(s.weapon->blast_damage), right(s.vx & 0xff)
+    : weapon(s.weapon), x(at_x), y(at_y), damage(s.weapon->blast_damage), side(int8_t(s.vx) == -1 ? -1 : int8_t(s.vx) != 0)
 {
     const Rect& a = weapon->blast_area;
     area = {x + a.left, y + a.top, x + a.right, y + a.bottom};

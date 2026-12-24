@@ -441,10 +441,10 @@ void Actor::change_health(int by)
 }
 
 // 0x41cc9b
-uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left, int rain)
+uint32_t Actor::take_hit(uint32_t kind, int damage, int side, int rain)
 {
     uint32_t out = def_.armour;
-    if (!health || (status & kUntouchable)) return out | kNoEffect;
+    if (!health || (status & kUntouchable) || (is_runner(def_.va) && (status & 0x201) == 1)) return out | kNoEffect;  // 0x437194
     if (def_.traits & kind & 0xfff) return kArmour | kStopped;
     if (kind & 0x40) {
         hit |= def_.traits & kCrouchThrows && kind & 0x80 ? 0x300 : 0x100;
@@ -471,7 +471,7 @@ uint32_t Actor::take_hit(uint32_t kind, int damage, bool from_left, int rain)
         affect(cold, poison, 10, 0x8000);
     if (vehicle) cold = poison = 0;
     if (damage && !(effects & 1)) {
-        hurt(damage, from_left ? 0x10 : 0x20);
+        hurt(damage, side < 0 ? 0 : side ? 0x10 : 0x20);
         if (!(bearer ? *bearer : *this).health) out |= kKilled;
     }
     return out;
@@ -530,7 +530,8 @@ bool Actor::throw_bomb(int dx)
 bool Actor::shoot(int dx)
 {
     const Weapon* w = weapon;
-    if (!w) return shoot_ticks = 0, false;
+    if (w && sends) *sends = true;
+    if (!w || sends) return shoot_ticks = 0, false;
     if (shoot_ticks == 0 || --shoot_ticks == 0) shoot_ticks = uint8_t(w->cooldown);
     if (shoot_ticks != w->fire_at) return true;
     int at = anim.slope;

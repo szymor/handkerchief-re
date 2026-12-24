@@ -48,6 +48,7 @@ struct Trap {
     uint32_t blast, bang, debris, smoke;  // +0x38
 
     const Object* object;
+    int order = 0;            // among the carriers
     int x, y;
     Rect box;                 // where shots hit it
 

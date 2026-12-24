@@ -18,7 +18,7 @@ add_executable(hdkcheck src/tools/hdkcheck.cpp)
 target_link_libraries(hdkcheck PRIVATE formats)
 
 add_library(game STATIC src/game/actor.cpp src/game/canvas.cpp src/game/control.cpp src/game/farce.cpp src/game/game.cpp src/game/hud.cpp src/game/item.cpp src/game/machine.cpp src/game/play.cpp
-            src/game/rain.cpp src/game/rock.cpp src/game/scene.cpp src/game/shot.cpp src/game/sound.cpp src/game/switches.cpp src/game/text.cpp src/game/trap.cpp src/game/title.cpp)
+            src/game/carrier.cpp src/game/rain.cpp src/game/rock.cpp src/game/scene.cpp src/game/shot.cpp src/game/sound.cpp src/game/switches.cpp src/game/text.cpp src/game/trap.cpp src/game/title.cpp)
 target_link_libraries(game PUBLIC formats)
 
 add_executable(hdktrace src/tools/hdktrace.cpp)

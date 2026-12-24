@@ -102,6 +102,12 @@ void Switches::set(const std::string& name, int value)
     if (s != all_.end()) s->second.set(value);
 }
 
+void Switches::set_all(const std::string& start, int value)
+{
+    for (auto& [name, s] : all_)
+        if (name.compare(0, start.size(), start) == 0) s.set(value);
+}
+
 bool Switches::operate(const std::string& name, int how)
 {
     const auto s = all_.find(name);

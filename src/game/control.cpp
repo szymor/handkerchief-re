@@ -131,6 +131,69 @@ PostControl::Sight PostControl::look(const Actor& self, const Squad& targets) co
     return s;
 }
 
+void PostControl::start_run(const Actor& self, int ticks, Machine& machine)  // 0x443249, 0x443806
+{
+    stand_at(self.body);
+    run_ticks_ = ticks;
+    seed_ = machine.level_random();
+    turn_ticks_ = (machine.level_random() & 15) + (kind_ == Runs ? 8 : 25);
+    if (kind_ == Sent) turns_ = seed_;
+}
+
+uint32_t PostControl::run(const Actor& self, uint32_t can, const Squad& targets, uint32_t tick, Machine& machine)  // 0x443565
+{
+    gives_up = --run_ticks_ == 0;
+    const uint32_t mode = can & 0xff, phase = (tick + uint32_t(seed_)) * 2;
+    // The original takes x for y at the bottom.
+    const Actor* const target = first_at(targets, {last_x - 0xf0, last_y - 0xf0, last_x + 0xf0, last_x + 0xf0});
+    uint32_t out = 0, climb = 0;
+    if (mode <= 1) {
+        gives_up = true;
+    } else if (mode == 8 || mode == 9) {
+        out = walk(self.right);
+    } else if (mode <= 17) {
+        if ((mode >= 10 && mode <= 13) || mode >= 16) climb = turns_ & 1 ? uint32_t(kUp) : 0u;
+        if (!(phase & 0x100)) {
+            const int turn = turns_ & 3;
+            out = turn < 2 ? heading_ : turn == 2 ? heading_ ^ (kLeft | kRight) : 0;
+        } else if (target) {
+            out = heading_ = walk(target->body.x >= last_x);
+            if (mode != 3 && target->body.y < last_y) climb = kUp;
+        }
+        if (self.result & 0x20) out |= kJump;
+        if (self.result & 0x20000) climb = target && target->body.y > last_y ? kDown : kUp;
+    }
+    if (--turn_ticks_ == 0) {
+        ++turns_;
+        turn_ticks_ = (machine.level_random() & 15) + 8;
+    }
+    return out | climb;
+}
+
+uint32_t PostControl::sent(const Actor& self, uint32_t now, Machine& machine)  // 0x443a14
+{
+    uint32_t out = walk(self.right);
+    if (!run_ticks_) {
+        gives_up = true;
+    } else {
+        --run_ticks_;
+        const bool ladder = now & 0x20000;
+        if (self.result & (ladder ? 0x100000 : 0x100020)) {
+            gives_up = true;
+        } else if (ladder) {
+            out = kUp;
+        } else {
+            if (turns_ & 1) out |= kUp;
+            if (!(turn_ticks_ & 0x1f)) out |= kJump;
+        }
+    }
+    if (--turn_ticks_ == 0) {
+        ++turns_;
+        turn_ticks_ = (machine.level_random() & 15) + 25;
+    }
+    return out;
+}
+
 uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine)
 {
     voice_ = Silent;
@@ -151,6 +214,8 @@ uint32_t PostControl::decide(const Actor& self, uint8_t floor, uint32_t now, con
     case VehicleArea:  // 0x4218d0
         out = heavy(self) ? area(self, can, look(self, targets), tick) : escape(self, can, look(self, targets), tick);
         break;
+    case Runs: out = run(self, can, targets, tick, machine); break;
+    case Sent: return sent(self, now, machine);
     case None: return 0;
     }
     last_x = self.body.x;

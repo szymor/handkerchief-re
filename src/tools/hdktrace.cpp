@@ -249,7 +249,7 @@ struct Fight {
         b.x = t.i32(0x18), b.y = t.i32(0x1c);
         b.area = {t.i32(0x30), t.i32(0x34), t.i32(0x38), t.i32(0x3c)};
         b.damage = t.i32(0x68);
-        b.right = t.bytes[0x70];
+        b.side = int8_t(t.bytes[0x70]);
         b.anim.sequence = t.u32(0x50 + 4);
         b.anim.ticks = t.bytes[0x58], b.anim.left = t.bytes[0x59];
         b.anim.index = t.i32(0x5c);
@@ -338,7 +338,7 @@ struct Fight {
             std::erase_if(burning[list], [&](Blast& b) {
                 const auto burn = [&](Actor& who) {
                     if (!b.damage || !who.touches(b.area)) return false;
-                    who.take_hit(b.weapon->blast_kind, b.damage, b.right);
+                    who.take_hit(b.weapon->blast_kind, b.damage, b.side);
                     ++burns;
                     return true;
                 };
@@ -420,7 +420,7 @@ struct Fight {
                 const Blast r = blast(n);
                 const bool found = std::any_of(burning[list].begin(), burning[list].end(), [&](const Blast& b) {
                     return b.x == r.x && b.y == r.y && b.damage == r.damage && b.frame == r.frame && b.anim.index == r.anim.index &&
-                           b.right == r.right && b.area.left == r.area.left && b.area.bottom == r.area.bottom;
+                           !b.side == !r.side && b.area.left == r.area.left && b.area.bottom == r.area.bottom;
                 });
                 ++blasts;
                 if (!found) ++blasts_wrong, complain(t, "original explosion at " + std::to_string(r.x) + "," + std::to_string(r.y) + " missing");

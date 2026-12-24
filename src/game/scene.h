@@ -7,6 +7,7 @@
 
 #include "formats/level.h"
 #include "game/canvas.h"
+#include "game/carrier.h"
 #include "game/actor.h"
 #include "game/machine.h"
 #include "game/rock.h"
@@ -87,12 +88,16 @@ public:
     std::optional<int> water_line(const Object& o) const { return switches_.height(o.text.at("switch")); }
     bool lift_shook() { return std::exchange(lift_shook_, false); }  // one that shakes the picture moved
     std::vector<Trap>& traps() { return traps_; }  // in the order they act
-    // The one a shot there hits (0x4493fe).
-    Trap* trap_at(const Rect& r);
+    std::vector<Carrier>& carriers() { return carriers_; }  // `order` tells how both mix
+    std::vector<Billboard>& billboards() { return billboards_; }
+    bool billboards_gone() const;  // all that count
+    // The trap, carrier or billboard a shot there hits (0x4493fe, 0x412d29).
+    const Object* target_at(const Rect& r);
     const Trap* trap(const Object& o) const;
     // Of an object's direct children that are traps, all are destroyed (0x42a389).
     bool stripped(const Object& o) const;
     void block(const Trap& t, bool there);  // 0x449bbb: a solid one in the grid
+    void block(const Carrier& c, bool there);  // 0x44c1d3
     // The first exit, sign or placed item there that a player may use (0x42a226).
     // `switched`: the player pressed the switch key.
     const Object* usable(const Rect& who, bool switched, bool right);
@@ -155,6 +160,13 @@ private:
     void draw_pond(const View& v, const Object& o);
     void draw_sky(Canvas& canvas, int level_y);
     Look look(const Object& o);
+    template <typename Things>
+    static auto* of(Things& all, const Object& o)  // the one that belongs to the object, or null
+    {
+        for (auto& t : all)
+            if (t.object == &o) return &t;
+        return static_cast<decltype(&all[0])>(nullptr);
+    }
     int pond_depth(const Object& o) const;
     int lift_y(const Object& o) const { return switches_.height(o.text.at("switch")).value_or(0) & ~3; }  // 0x42c51b
     void settle();
@@ -178,6 +190,8 @@ private:
     std::vector<std::pair<const Object*, int>> lifts_;    // CEarthFluct, and where it was put into the grid
     std::vector<Pool> pools_;
     std::vector<Trap> traps_;
+    std::vector<Carrier> carriers_;
+    std::vector<Billboard> billboards_;
     bool lift_shook_ = false;
     int weather_left_ = 7;  // +0xa8: levels to enter until the weather changes
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0

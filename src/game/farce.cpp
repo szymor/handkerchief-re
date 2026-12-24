@@ -8,7 +8,7 @@ namespace {
 // Bits of Farce::flags.
 constexpr uint32_t kSinksInGround = 1, kQuakes = 4, kQuakesLong = 8, kSmokes = 0x10, kSeenOnHud = 0x20;
 constexpr int kRuinTicks = 64;
-constexpr uint32_t kSmoke = 0x492a18, kRuinSmoke = 0x492978, kBangSmoke = 0x492a90, kBang = 0x494160;
+constexpr uint32_t kSmoke = 0x492a18;
 constexpr uint32_t kDebris[2] = {0x482c60, 0x482cdc};
 constexpr uint32_t kSnore = 0x38, kShout = 0x36, kSpeechTiles = 0x8131;  // texts in HDKWIN.exe
 constexpr uint32_t kGo = 0x801a;
@@ -93,10 +93,7 @@ void Play::update_farce()  // 0x4444fb
     }
     int x = f.x + f.bang_x, y = f.y + f.bang_y + (f.flags & kSinksInGround ? f.sunk / 2 : 0);
     if (f.sunk >= kRuinTicks) {
-        if (machine_.level_random() & 3) return;
-        x += machine_.level_random() >> 2;
-        y += (machine_.level_random() >> 4) - 32;
-        puff(kRuinSmoke, x, y);
+        smoulder(x, y);
         return;
     }
     if (f.sunk % 4 == 0) {
@@ -104,16 +101,13 @@ void Play::update_farce()  // 0x4444fb
             x += machine_.level_random() >> 2;
             y += machine_.level_random() >> 3;
         }
-        flash(kBang, x, y);
-        effects_.back().behind = true;
-        puff(kBangSmoke, x, y);
-        for (int i = 0; i < 4; ++i) throw_piece(x, y);
-        sound_at(0x1e | (~machine_.random() & 1), f.x, f.y);
+        wreck_bang(x, y, f.x, f.y);
     }
     ++f.sunk;
 }
 
-void Play::throw_piece(int x, int y, bool wet)  // 0x427c5a: debris that hurts nobody
+// 0x427c5a: debris. It hurts the other side of whoever blew up, otherwise nobody (0x425456).
+void Play::throw_piece(int x, int y, bool wet, int list)
 {
     const int r = machine_.level_random();
     Launch from;
@@ -127,7 +121,8 @@ void Play::throw_piece(int x, int y, bool wet)  // 0x427c5a: debris that hurts n
     Shot s(motions_, *armoury_.get(kDebris[r & 1]), from);
     s.life = std::max(s.life + (r >> 3), 0);
     s.wet = wet;
-    debris_.push_back(s);
+    s.owner = -1;
+    (list < 0 ? debris_ : shots_[list]).push_back(s);
 }
 
 void Play::puff(uint32_t sequence, int x, int y)

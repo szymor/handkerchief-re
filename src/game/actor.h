@@ -49,7 +49,7 @@ struct ActorDef {
     uint32_t drops = 0;       // +0xdc: item left behind, address; 0: none
     int drops_money = 0;      // +0xe0: how many coins; negative: bags
     uint32_t face_tile = 0, status_tile = 0;  // +0xe4, +0xe8: its pictures in the HUD
-    uint32_t wreck_flash = 0;  // +0x44: shown when a vehicle blows up
+    uint32_t wreck_flash = 0;  // +0x44: shown when it is shot dead or blows up
     int trail = 0;            // +0x10: steps remembered for a follower
     int lag[3] = {};          // +0x14: steps a follower stays behind: on land, in water, on a ladder
     int least_lag = 0;        // +0x20: and while the leader stands
@@ -93,6 +93,10 @@ struct AnimStep {
     int8_t jump = 0;
     uint16_t flags = 0;  // bits 0-3: speed while shown, bit 4: no turning
 };
+
+// CChibi: one definition for each colour of its uniform.
+constexpr uint32_t kRunner = 0x47e460;
+constexpr bool is_runner(uint32_t def) { return def >= kRunner && def < kRunner + 6 * 0xf8; }
 
 // Animation data and definitions, read from HDKWIN.exe when first used.
 class Motions {
@@ -216,7 +220,8 @@ public:
     // Takes a hit from the given side; returns bits as 0x41cc9b does.
     enum Hit : uint32_t { kNoEffect = 1, kStopped = 2, kKilled = 4, kArmour = 8, kUseless = 0x52 };
     // `rain`: heavy rain keeps off poison, acid, cold and heat, as water does.
-    uint32_t take_hit(uint32_t kind, int damage, bool from_left, int rain = 0);
+    // `side`: 1 from the left, 0 from the right, -1 does not show.
+    uint32_t take_hit(uint32_t kind, int damage, int side, int rain = 0);
     Actor* bearer = nullptr;  // the last follower takes the damage (0x41cbcf)
     void change_health(int by);  // 0x41cf3b
     // Enemies hurt whoever they touch, every tick (in 0x418e47). True if it did.
@@ -260,6 +265,7 @@ public:
     int reach = 0x50;              // message 0x11: preferred distance to a target
     std::vector<Launch> launched, thrown;  // shots fired this tick
     const Weapon* thrown_with = nullptr;
+    bool* sends = nullptr;  // the first follower is a small soldier: to shoot is to send it off
     int *rounds = nullptr, *bomb_rounds = nullptr;  // ammunition; null: no limit
     // The leader's own bombs turn enemies. The second needs a full charge.
     const Weapon* turning_bombs[2] = {};

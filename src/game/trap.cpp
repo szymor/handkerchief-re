@@ -2,6 +2,7 @@
 #include "game/trap.h"
 
 #include <algorithm>
+#include <climits>
 
 #include "game/play.h"
 
@@ -65,46 +66,59 @@ uint32_t Trap::state(bool odd_frame) const
     return as_ruin(odd_frame) ? 0xc0000000 : health && struck ? 0x80000000 : 0x40000000;
 }
 
-void Play::update_traps()  // 0x448f91
+// Traps and carriers act in the order in which they stand in the level.
+void Play::update_traps()
 {
     Scene& scene = here_->scene;
+    auto c = scene.carriers().begin();
+    const auto carriers_before = [&](int order) {
+        for (; c != scene.carriers().end() && c->order < order; ++c) update_carrier(*c);
+    };
     for (Trap& t : scene.traps()) {
-        const bool active = !t.is(Trap::kArmoured) || scene.stripped(*t.object);
-        if (t.is(Trap::kFloats)) {
-            if (t.health) scene.block(t, false);
-            t.lift = kFloat[tick_ >> 3 & 15];
-            if (t.health) scene.block(t, true);
+        carriers_before(t.order);
+        update_trap(t);
+    }
+    carriers_before(INT_MAX);
+}
+
+void Play::update_trap(Trap& t)  // 0x448f91
+{
+    Scene& scene = here_->scene;
+    const bool active = !t.is(Trap::kArmoured) || scene.stripped(*t.object);
+    if (t.is(Trap::kFloats)) {
+        if (t.health) scene.block(t, false);
+        t.lift = kFloat[tick_ >> 3 & 15];
+        if (t.health) scene.block(t, true);
+    }
+    if (!active || !t.health) {
+        if (t.ruin_ticks && --t.ruin_ticks % 16 == 0 && t.is(Trap::kKeepsBurning)) blow_up(t, true);
+        return;
+    }
+    const auto vanish = [&] {
+        scene.block(t, false);
+        t.health = 0;
+        t.ruin_ticks = Trap::kRuinTicks;
+    };
+    if (!t.timer) {
+        if (!t.waiting) return;
+        t.timer = 25;
+        --t.waiting;
+        t.reload = 0;
+    } else if (t.timer > 0) {
+        if (--t.timer) return;
+        if (t.is(Trap::kExplodes)) blow_up(t, false);
+        if (t.is(Trap::kOnce)) vanish();
+        t.timer = -t.duration;
+        t.reload = 0;
+    } else {
+        ++t.timer;
+        if (t.is(Trap::kShoots)) {
+            if (t.reload)
+                --t.reload;
+            else
+                fire(t);
         }
-        if (!active || !t.health) {
-            if (t.ruin_ticks && --t.ruin_ticks % 16 == 0 && t.is(Trap::kKeepsBurning)) blow_up(t, true);
-            continue;
-        }
-        const auto vanish = [&] {
-            scene.block(t, false);
-            t.health = 0;
-            t.ruin_ticks = Trap::kRuinTicks;
-        };
-        if (!t.timer) {
-            if (!t.waiting) continue;
-            t.timer = 25;
-            --t.waiting;
-            t.reload = 0;
-        } else if (t.timer > 0) {
-            if (--t.timer) continue;
-            if (t.is(Trap::kExplodes)) blow_up(t, false);
-            if (t.is(Trap::kOnce)) vanish();
-            t.timer = -t.duration;
-            t.reload = 0;
-        } else {
-            ++t.timer;
-            if (t.is(Trap::kShoots)) {
-                if (t.reload)
-                    --t.reload;
-                else
-                    fire(t);
-            }
-            if (!t.timer && t.is(Trap::kOnce)) vanish();
-        }
+        if (!t.timer && t.is(Trap::kOnce)) vanish();
     }
 }
 
@@ -192,12 +206,10 @@ void Play::throw_fragment(uint32_t weapon, int x, int y, bool wet, int longer)
     shots_[0].push_back(s);
 }
 
-bool Play::strike_trap(const Shot& s)
+bool Play::strike_trap(Trap& t, const Shot& s)
 {
-    if (!(s.weapon->ball_flags & 0x40)) return false;
-    Trap* t = here_->scene.trap_at(s.body.rect());
-    if (!t || (s.weapon->damage_kind & 0x40)) return false;
-    hit_trap(*t, s);
+    if (s.weapon->damage_kind & 0x40) return false;
+    hit_trap(t, s);
     end_at_thing(s, 1);
     return true;
 }

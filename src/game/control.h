@@ -26,13 +26,17 @@ class PostControl {
 public:
     // Stay near the post, patrol, hunt, stand and shoot, keep away, one or the
     // other of Area and Escape by turns or by being a vehicle, do nothing.
-    enum Kind { Area, Earth, Chase, Guard, Escape, AreaEscape, VehicleArea, None };
+    // The last two are for small soldiers: dropped off by a carrier, sent off by the player.
+    enum Kind { Area, Earth, Chase, Guard, Escape, AreaEscape, VehicleArea, None, Runs, Sent };
     enum Voice { Silent, Alert, Idle };
 
     PostControl(Kind kind, const Post& post) : kind_(kind), post_(post) {}
+    void stand_at(const Body& at) { last_x = at.x, last_y = at.y; }  // 0x41f3df: it has been there for a tick
 
     uint32_t decide(const Actor& self, uint8_t floor, uint32_t now, const Squad& targets, uint32_t tick, Machine& machine);
     Voice voice() const { return voice_; }
+    void start_run(const Actor& self, int ticks, Machine& machine);  // Runs, Sent
+    bool gives_up = false;  // it dies now
     // Its bullet struck someone (0x420ab7): stand still for a second.
     void on_target_hit() { if (kind_ == Area || kind_ >= Escape) hold = 25; }
 
@@ -52,11 +56,15 @@ private:
     uint32_t guard(const Actor&, const Sight&, int gun, const Squad&, uint32_t tick, Machine&);
     uint32_t earth(const Actor&, uint32_t can, uint32_t tick, Machine&);
     uint32_t chase(const Actor&, uint32_t can, const Sight&, uint32_t tick, Machine&);
+    uint32_t run(const Actor&, uint32_t can, const Squad&, uint32_t tick, Machine&);
+    uint32_t sent(const Actor&, uint32_t now, Machine&);
     void speak(Voice v, bool now) { if (now) voice_ = v; }
 
     Kind kind_;
     Post post_;
     Voice voice_ = Silent;
+    int run_ticks_ = 0, seed_ = 0, turns_ = 0, turn_ticks_ = 0;
+    uint32_t heading_ = kLeft;
 };
 
 }  // namespace hdk

@@ -18,6 +18,7 @@ public:
     // Where water or ground with that name is; nothing if there is no such height.
     std::optional<int> height(const std::string& name) const;
     void set(const std::string& name, int value);
+    void set_all(const std::string& start, int value);  // every one whose name starts so
     // What a button does (0x429318). 0 to 2 set that value, 3 and 4 step up and
     // down, 5 turns 0 to 2 and back. True if that changed something.
     bool operate(const std::string& name, int how);

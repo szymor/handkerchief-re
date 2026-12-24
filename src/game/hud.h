@@ -24,6 +24,7 @@ public:
         const Actor* who = nullptr;
         int ammo = 0, ammo_max = 0;
         int arms = 0;  // the kind of weapon, from 1
+        bool heals = false;  // `ammo` is what a supplier has left
     };
     void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, bool off = false);  // `off`: during a scene
 
