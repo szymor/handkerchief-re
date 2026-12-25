@@ -52,6 +52,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend struct Import;
     friend class SaveWriter;
     friend class SaveReader;
     // What a mark in the level knows about those it has placed (CCastMK +0x84). All
@@ -155,10 +156,10 @@ private:
     void destroy(Farce& f);
     void tell(Farce& f);
     void speak(const Actor& who, uint32_t text, int sound, bool long_one = false, uint32_t tiles = 0x8131, bool in_front = false);
-    bool strike_thing(Shot& s);
-    bool strike_trap(Trap& t, const Shot& s);
-    bool strike_carrier(Carrier& c, const Shot& s);
-    bool strike_billboard(Billboard& b, const Shot& s);
+    bool strike_thing(Shot& s, int list);
+    bool strike_trap(Trap& t, const Shot& s, int list);
+    bool strike_carrier(Carrier& c, const Shot& s, int list);
+    bool strike_billboard(Billboard& b, const Shot& s, int list);
     void update_carrier(Carrier& c);
     void run_carrier(Carrier& c, int x, int y);
     void wreck_bang(int x, int y, int from_x, int from_y);
@@ -171,7 +172,7 @@ private:
     void end_at_thing(const Shot& s, int list);
     void update_traps();
     void update_trap(Trap& t);
-    void hit_trap(Trap& t, const Shot& s);
+    void hit_trap(Trap& t, const Shot& s, int list);
     void fire(Trap& t);
     void blow_up(const Trap& t, bool anywhere);
     void throw_fragment(uint32_t weapon, int x, int y, bool wet, int longer);
@@ -187,7 +188,6 @@ private:
     uint32_t direct(Actor& who, Role role, uint32_t action);
     bool scene_runs() const { return std::any_of(here_->farces.begin(), here_->farces.end(), [](const Farce& f) { return f.running(); }); }
     void puff(uint32_t sequence, int x, int y);
-    void update_debris();
     enum Shaking : int { Quaking, Rumbling };
     void shake(int ticks, Shaking kind);
     void update_shake();
@@ -208,12 +208,16 @@ private:
     void spawn();
     void muster(Soldier& leader);
     void equip(Actor& a);
+    static int reach_of(uint32_t def);
     void step_out(Soldiers::iterator vehicle);
     void board(Soldiers::iterator who);
     void update_vehicles();
     void update_wrecks();
     void update_props();
     void rest(Actor& prop);
+    void stand(const Actor& prop, bool there);  // 0x41ca5c: in the grid
+    int push(Actor& by, int dx, bool chain = false);
+    Actor::Push pusher(Actor& by) { return [this, &by](int dx) { return push(by, dx); }; }
     bool strike_prop(Shot& s, int list);
     void man(Soldier& s);
     static bool leaves(Actor& a);
@@ -259,7 +263,7 @@ private:
     void pay(int cost, int x, int y, int top);
     void show_price(int amount, int x, int top);
     void update_boxes();
-    bool strike_money_box(const Shot& s);
+    bool strike_money_box(const Shot& s, int list);
     void update_money_box();
     void transform(int state);
     void butterfly(int x, int y);
@@ -270,7 +274,10 @@ private:
     void bounce(const Shot& s);
     void smoke_out(const Shot& s);
     void finish(const Shot& s, int list, Shot::End end);
+    // List 0 is the enemies', 1 the player's and -1 what belongs to nobody and hurts everybody.
     void update_shots(int list);
+    std::vector<Shot>& shots_of(int list) { return list < 0 ? debris_ : shots_[list]; }
+    std::vector<Blast>& blasts_of(int list) { return list < 0 ? loose_blasts_ : blasts_[list]; }
     void update_blasts(int list);
     void burn(const Blast& b, bool enemies, bool friends);
     void burst(const Shot& s, int list, int x, int y);

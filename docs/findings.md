@@ -260,10 +260,31 @@ Same outer format as levels. Each visited level has four records, for example
   configuration (`0x4548ae`, `0x414d79`)
 - `_FLUG`: progress per world and all global switches (`0x44cdfb`)
 - `info`: the date text shown in the menu
-- `*_objects`: every live actor. **Not decoded**: these need the actor classes
+- `X_objects_0`: what level X keeps while the player is elsewhere: empty vehicles, the dead of
+  both sides, wrecks and props (`0x4240f8`)
+- `_objects_0`: the running level: effects, items, shots of both sides, those waiting to join,
+  and both sides with their followers, vehicles and controllers (`0x423f34`)
 
-`src/formats/save.cpp` reads 70 of the 93 records in the sample save completely.
-The other 23 are the `objects` records.
+Numbers that name something (definitions, picture sequences, weapons, items) are stored as
+texts and looked up in the tables at `0x484010`, `0x47c6e8`, `0x482ed0` and `0x47fcd8`. Every
+record of the sample save and of nine saves made for the comparison is read completely
+(`src/formats/save.cpp`).
+
+What the original does after loading, and `src/game/import.cpp` too:
+- Characters' pictures start anew, unless they show what a fresh character does (standing,
+  looking left). Effects and shots go on where they were (`0x415b50`).
+- An effect that follows somebody no longer knows whom, and vanishes.
+- The level is announced again, and its own weather starts anew (`0x440e9e`).
+- A shot knows its shooter by the id of the mark that placed the shooter's leader.
+- A save made in the tick of a level change has no record of the new level, which starts fresh.
+
+**Check:** ten saves were loaded in the original and in the port, one of them the sample made by
+a player in 2007. Over the next 249 ticks players, followers, enemies, items, props and both
+random numbers were the same in every tick, with two exceptions that are not about loading:
+the recorded camera leaves out the shaking, and going through a door while it rains draws 20
+random numbers more for the picture only. About 3000 damaged files were either refused or
+played on without a crash. Not compared: a save made inside a vehicle, or with small soldiers
+on their way.
 
 ### Tools
     cmake -S . -B build -G Ninja && cmake --build build
@@ -722,8 +743,10 @@ captured picture.
   other side (`0x436fde`).
 - When the first follower is one, shooting sends it off instead (message 9): it runs ahead for
   up to 150 ticks (`0x443a14`), cannot be hurt, and explodes on contact.
-- Pieces of whoever explodes are shots of its side and hurt the other one (`0x425456`). Only
-  those of traps, carriers and houses are harmless.
+- Pieces of whoever explodes are shots of its side and hurt the other one (`0x425456`). Those of
+  carriers, houses and props belong to nobody and hit everybody: the squad first, then the
+  enemies, then props and things (`0x424f82`). Nothing they destroy counts for the player. Those
+  of traps are the enemies' (`0x425493`).
 
 ### Volunteers
 - Nurse (`CZSuprier`), hen (`CZChicken`) and key man (`CKeyMan0`) have no weapon and join when
@@ -796,6 +819,8 @@ last billboard of a level.
 - `CCntner0`, `CCntner1` and `CStepLR` (`0x47f6e8`, `0x47f7e0`, `0x47f8d8`) have a list of their own.
   Weapons whose ball flags contain 0x20 hit them (`0x4288e7`). They become wrecks and leave
   items (`0x4344c0`).
+- Containers are solid ground and can be pushed, also one against the other (`0x41c892`,
+  `0x41ca5c`, `0x41d072`).
 - The panel's screen shows noise when a boss is hit (`0x42f3af`).
 
 ### Rules found with the bosses
@@ -847,6 +872,9 @@ flash.
 - The port's files (`save1.sav` to `save10.sav` in `~/.local/share/handkerchief`) are not the
   original's format. They hold a version, a checksum and the whole running game
   (`src/game/snapshot.cpp`), but nothing from the original's files.
+- The load window has a second page, below the tenth place, if `User` in the game folder has files
+  of the original's. They can be loaded, but the port never writes to them. Saving goes to the
+  port's own places.
 
 **Check:** 392 games, four in each of the 98 levels, were saved in the middle of random play and
 loaded into a second game. Both went on for 60 ticks with the same keys and stayed the same in
@@ -895,7 +923,6 @@ happens when the last billboard of a level falls.
 ## Not yet traced
 - Most class fields
 - Purpose of a few numeric fields in `CCastMK` and `CTrap`
-- Live actor records in save files
 - Key configuration (dialog 1492) is not ported
 - Which run-time objects sit in each layer between `ITEM` and `FRONT`
 - Meaning of most command-line switches (parser at `0x4516ae`)

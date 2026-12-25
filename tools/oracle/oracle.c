@@ -21,6 +21,8 @@
 //   HDK_BEAT    "tick tick": bosses and their vehicles among the enemies lose all health after those ticks
 //   HDK_TITLE   if set, records the title screen instead of a new game
 //   HDK_RANDOM  position in the random numbers just before the title screen
+//   HDK_SAVE    "tick n": writes the saved game User/UserNN.HDK after that tick, followers and all
+//   HDK_LOAD    n: starts from that saved game instead of a new one
 //   HDK_PLACE2  the same for a second time, with the followers behind the player
 #include <windows.h>
 #include <stdio.h>
@@ -102,7 +104,8 @@ static void* __attribute__((fastcall)) logos(void* self, int edx, int* result, i
 static void* __attribute__((fastcall)) title_loop(void* self, int edx, int* result, int a, int b)
 {
     (void)self, (void)edx, (void)a, (void)b;
-    result[0] = tick ? 5 : 2, result[1] = 0;  // New Game
+    const char* load = getenv("HDK_LOAD");
+    result[0] = tick ? 5 : load ? 3 : 2, result[1] = load ? atoi(load) : 0;  // Continue or New Game
     return result;
 }
 
@@ -239,6 +242,9 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     char level[16] = {0};
     strncpy(level, (const char*)stage[0x74 / 4], sizeof level - 1);
     put(4, 0, level, sizeof level, 0, 0);
+    int save, number;
+    if (getenv("HDK_SAVE") && sscanf(getenv("HDK_SAVE"), "%d %d", &save, &number) == 2 && save == tick)
+        fprintf(stderr, "oracle: saved %d\n", ((int(__attribute__((thiscall)) *)(void*, int))0x425d03)(world, number));
     if (++tick >= ticks_wanted) {
         fclose(out);
         fclose(objects);

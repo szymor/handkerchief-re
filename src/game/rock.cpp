@@ -43,6 +43,20 @@ void Rock::clear(const Rect& r, uint8_t bits)
     each(r, [bits](uint8_t& c) { c = uint8_t(c & ~bits); });
 }
 
+void Rock::set_side(int x, int top, int bottom, bool there)
+{
+    if (x < 0 || top < 0 || x >= width_ * 4 || top >= height_ * 4) return;
+    bool first = true;
+    each({x & ~3, top, (x & ~3) + 4, bottom}, [&](uint8_t& c) {
+        if (!there) {
+            if (c & kBodyOutline) c = 0;
+        } else if (!c) {
+            c = kBodyOutline | (first ? kThinDrop : kLadder);
+        }
+        first = false;
+    });
+}
+
 void Rock::remove(const Grid& piece, int x, int y)
 {
     each({x, y, x + int(piece.width) * 4, y + int(piece.height) * 4}, [](uint8_t& c) {

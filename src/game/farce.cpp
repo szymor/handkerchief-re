@@ -104,7 +104,7 @@ void Play::update_farce(Farce& f)  // 0x4444fb
     ++f.sunk;
 }
 
-// 0x427c5a: debris. It hurts the other side of whoever blew up, otherwise nobody (0x425456).
+// 0x427c5a: debris. It hurts the other side of whoever blew up, otherwise everybody (0x425456).
 void Play::throw_piece(int x, int y, bool wet, int list)
 {
     const int r = machine_.level_random();
@@ -120,25 +120,13 @@ void Play::throw_piece(int x, int y, bool wet, int list)
     s.life = std::max(s.life + (r >> 3), 0);
     s.wet = wet;
     s.owner = -1;
-    (list < 0 ? debris_ : shots_[list]).push_back(s);
+    shots_of(list).push_back(s);
 }
 
 void Play::puff(uint32_t sequence, int x, int y)
 {
     flash(sequence, x, y);
     effects_.back().rises = effects_.back().behind = true;
-}
-
-void Play::update_debris()
-{
-    std::erase_if(debris_, [&](Shot& s) {
-        leave_tail(s);
-        if (!s.fly(here_->scene.rock(), wind())) return true;
-        const Shot::End end = s.land(motions_, here_->scene.rock());
-        if (s.bounced_now) bounce(s);
-        finish(s, 0, end);
-        return end != Shot::Flying;
-    });
 }
 
 void Play::end_at_thing(const Shot& s, int list)  // 0x4288e7
@@ -169,7 +157,7 @@ bool Play::strike_farce(Farce& f, Shot& s, int list)
         f.struck = s.vx > 0 ? 2 : 1;
         if (f.flags & kSeenOnHud) hud_.react(Hud::Disturbed);
         if (!f.health) {
-            if (list) count(Progress::Wrecks);
+            if (list > 0) count(Progress::Wrecks);
             destroy(f);
         }
     }

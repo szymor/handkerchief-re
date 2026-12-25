@@ -31,6 +31,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend struct Import;
     enum Kind { Plain, Rain, Wind, WindDirection, Key, Clear, Stage };
     struct Switch {
         Kind kind;

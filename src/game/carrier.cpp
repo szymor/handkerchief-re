@@ -143,7 +143,7 @@ void Play::run_carrier(Carrier& c, int x, int y)
         sounds_.stop(std::exchange(c.noise, 0));
 }
 
-bool Play::strike_carrier(Carrier& c, const Shot& s)  // 0x44bfdb
+bool Play::strike_carrier(Carrier& c, const Shot& s, int list)  // 0x44bfdb
 {
     if (!c.health || (s.weapon->damage_kind & 0x40)) return false;
     if (s.damage) {
@@ -151,17 +151,17 @@ bool Play::strike_carrier(Carrier& c, const Shot& s)  // 0x44bfdb
         c.struck = s.vx > 0 ? 2 : 1;
         if (c.health <= 0) {
             c.health = 0;
-            count(Progress::Wrecks);
+            if (list > 0) count(Progress::Wrecks);
             here_->scene.block(c, false);
             here_->scene.switches().operate(c.object->text.at("switch"), int8_t(c.object->num.at("value")));
             if (c.is(Carrier::kQuakes)) shake(c.is(Carrier::kQuakesLong) ? 0x40 : 0x20, Quaking);
         }
     }
-    end_at_thing(s, 1);
+    end_at_thing(s, list);
     return true;
 }
 
-bool Play::strike_billboard(Billboard& b, const Shot& s)  // 0x4422b3
+bool Play::strike_billboard(Billboard& b, const Shot& s, int list)  // 0x4422b3
 {
     if (!b.health || (s.weapon->damage_kind & 0x40)) return false;
     if (s.damage) {
@@ -169,7 +169,7 @@ bool Play::strike_billboard(Billboard& b, const Shot& s)  // 0x4422b3
         hud_.react(Hud::Disturbed);
         b.health = std::max(b.health - s.damage, 0);
         if (!b.health) {
-            count(Progress::Wrecks);
+            if (list > 0) count(Progress::Wrecks);
             if (b.flags & Billboard::kCounts)
                 count_billboard();
             else if (b.flags & Billboard::kCallsNurse)
@@ -183,7 +183,7 @@ bool Play::strike_billboard(Billboard& b, const Shot& s)  // 0x4422b3
             sound_at(0x5b, x, y);
         }
     }
-    end_at_thing(s, 1);
+    end_at_thing(s, list);
     return true;
 }
 
@@ -208,7 +208,7 @@ void Play::count_billboard()  // 0x44d1ae, 0x440f88
 }
 
 // Whatever stands there besides characters: true if the shot ends at it.
-bool Play::strike_thing(Shot& s)
+bool Play::strike_thing(Shot& s, int list)
 {
     if (!(s.weapon->ball_flags & 0x40)) return false;
     Scene& scene = here_->scene;
@@ -216,11 +216,11 @@ bool Play::strike_thing(Shot& s)
     if (!o) return false;
     s.touches = true;  // even a ruin counts, and the next hit is then silent
     for (Trap& t : scene.traps())
-        if (t.object == o) return strike_trap(t, s);
+        if (t.object == o) return strike_trap(t, s, list);
     for (Carrier& c : scene.carriers())
-        if (c.object == o) return strike_carrier(c, s);
+        if (c.object == o) return strike_carrier(c, s, list);
     for (Billboard& b : scene.billboards())
-        if (b.object == o) return strike_billboard(b, s);
+        if (b.object == o) return strike_billboard(b, s, list);
     return false;
 }
 

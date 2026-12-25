@@ -64,8 +64,7 @@ and how we know a step is finished. Tick items off as they are done.
 - [x] `VISTA`, `STAGE`, `FRONT`
 - [x] `GIMK`, `EXIT`, `ITEM`, `ENEMY`, `OUT`, `FLUG`
 - [x] Save files (`User/*.HDK`): structure, switches and level state
-- [ ] Save files: `objects` records with live actors. Do this in milestone 5, once
-  the actor classes exist
+- [x] Save files: `objects` records with live actors (done in milestone 5)
 - [x] SDL3 viewer that draws and scrolls any level
 
 **Done when** all 98 levels parse with no unexplained bytes, and level `a0`
@@ -125,7 +124,7 @@ fights. Everything else in the other levels came with milestone 5.
   and shops (the vending machines)
 - [x] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`).
   Choosing one's own keys belongs to milestone 6
-- [ ] Reading the original's save files
+- [x] Reading the original's save files
 
 **Done when** the game can be finished from New Game to the ending.
 

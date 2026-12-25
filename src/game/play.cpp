@@ -415,7 +415,7 @@ void Play::beat_world()  // 0x44d332, 0x4554e2
 
 void Play::count_hit(const Weapon& w, int list, uint32_t effect)
 {
-    if (!list || (!(effect & Actor::kStopped) && (w.damage_kind & 0x10000))) return;
+    if (list <= 0 || (!(effect & Actor::kStopped) && (w.damage_kind & 0x10000))) return;
     if (w.damage_kind & 5) count(Progress::Hits);
     if (w.damage_kind & 2) count(Progress::BombHits);
     if (w.damage_kind & 0x40) count(Progress::TurningHits);
@@ -538,6 +538,12 @@ void Play::spawn()
             sound_at(0x1f - (machine_.random() & 1), m.x, m.y);
         }
     }
+}
+
+int Play::reach_of(uint32_t def)
+{
+    const auto k = std::find_if(std::begin(kKinds), std::end(kKinds), [&](const Kind& i) { return def == i.def; });
+    return k == std::end(kKinds) ? 80 : k->reach;
 }
 
 // An enemy's weapon. The pistol of a bomber is for its leader only (0x42f98c).
@@ -689,7 +695,7 @@ void Play::update_vehicles()
 {
     for (Actor& a : here_->vehicles) {
         a.begin_tick();
-        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
+        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, nullptr, {}, pusher(a));
         splash(a);
         a.status &= ~0x200u;
         a.end_tick();
@@ -697,6 +703,47 @@ void Play::update_vehicles()
         a.anim.select(motions_, a.right, false);
         a.frame = a.anim.hold(motions_, a.frame);
     }
+}
+
+void Play::stand(const Actor& a, bool there)
+{
+    constexpr uint32_t kLeftSide = 0x2000, kRightSide = 0x4000;  // these can be climbed
+    if (!a.solid()) return;
+    Rock& rock = here_->scene.rock();
+    Rect r = a.body.rect();
+    r = {(r.left + 3) & ~3, r.top, (r.right & ~3) - 1, r.bottom & ~3};
+    if (a.def().flags & kLeftSide) rock.set_side(r.left, r.top, r.bottom, there), r.left += 4;
+    if (a.def().flags & kRightSide) rock.set_side(r.right, r.top, r.bottom, there), r.right -= 4;
+    if (there)
+        rock.set(r, kBody);
+    else
+        rock.clear(r, kBody);
+}
+
+// 0x41d072, 0x41c892: containers in the way are moved along, and those behind them.
+int Play::push(Actor& by, int dx, bool chain)
+{
+    constexpr uint32_t kPushing = 8;
+    Rect r = by.body.rect();
+    if (!chain && by.heavy()) r.top -= 0x10, r.bottom -= 8;
+    r.left += dx, r.right += dx;
+    by.status |= kPushing;
+    for (auto a = here_->props.rbegin(); dx && a != here_->props.rend(); ++a) {
+        if (!a->solid() || (a->status & kPushing)) continue;
+        const Rect o = a->body.rect();
+        const int left = o.right - r.left, right = r.right - o.left;
+        if (left < 1 || right < 1 || o.bottom - r.top < 1 || r.bottom - o.top < 1) continue;
+        int way = left < right ? -left : right;
+        if (a->heavy() || (((a->result & 0x2000) || a->floor) && !(way = push(*a, way, true)))) {
+            dx = 0;
+            break;
+        }
+        stand(*a, false);
+        a->shove(here_->scene.rock(), way);
+        stand(*a, true);
+    }
+    by.status &= ~kPushing;
+    return dx;
 }
 
 void Play::rest(Actor& prop)
@@ -721,7 +768,7 @@ bool Play::strike_prop(Shot& s, int list)
     if (!(effect & Actor::kStopped) && (w.damage_kind & 0x10000)) return false;
     const bool explodes = s.explodes() && !(effect & 0x10);
     if (!(effect & 0x20)) smoke_out(s);
-    if (explodes) blasts_[list].emplace_back(motions_, s, s.body.x, s.body.y);
+    if (explodes) blasts_of(list).emplace_back(motions_, s, s.body.x, s.body.y);
     if (!explodes || !(w.flags & 0x10)) flash(w.armour_effect[s.vx >= 0], s.body.x, s.body.y);
     return true;
 }
@@ -730,16 +777,20 @@ void Play::update_props()  // 0x4342aa
 {
     for (auto at = here_->props.begin(); at != here_->props.end();) {
         Actor& a = *at;
+        stand(a, false);
         a.begin_tick();
-        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
+        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, nullptr, {}, pusher(a));
         splash(a);
         a.status &= ~0x200u;
         a.end_tick();
+        stand(a, true);
         rest(a);
         if (a.health) {
             ++at;
             continue;
         }
+        stand(a, false);
+        a.status |= 0x10;  // 0x41cbb8
         wreck(std::move(a), -1);  // 0x4344c0
         drop_items(assets_.exe, item_flight_, here_->wrecks.front(), items_, machine_);
         at = here_->props.erase(at);
@@ -771,7 +822,7 @@ void Play::update_wrecks()
 {
     for (Actor& a : here_->wrecks) {
         a.begin_tick();
-        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
+        a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, nullptr, {}, pusher(a));
         splash(a);
         a.end_tick();
         if (is_prop(a)) {
@@ -1380,7 +1431,7 @@ void Play::update_boxes()  // 0x446f48
 }
 
 // The end of the game is a box that takes money, which the player's bombs are made of there.
-bool Play::strike_money_box(const Shot& s)  // 0x447613
+bool Play::strike_money_box(const Shot& s, int list)  // 0x447613
 {
     const Object* const o = here_->money_box;
     if (!o || !(s.weapon->damage_kind & 0x80000000)) return false;
@@ -1390,7 +1441,7 @@ bool Play::strike_money_box(const Shot& s)  // 0x447613
     show_price(kCoin, o->x, box.top);
     here_->scene.switches().operate(o->text.at("switch"), int8_t(o->num.at("value")));
     box_money_ += kCoin;
-    end_at_thing(s, 1);
+    end_at_thing(s, list);
     return true;
 }
 
@@ -1950,7 +2001,7 @@ void Play::smoke_out(const Shot& s)  // 0x428cf6
 void Play::burst(const Shot& s, int list, int x, int y)
 {
     smoke_out(s);
-    if (s.explodes()) blasts_[list].emplace_back(motions_, s, x, y);
+    if (s.explodes()) blasts_of(list).emplace_back(motions_, s, x, y);
 }
 
 // The start of 0x428235: flames and smoke in flight.
@@ -1992,7 +2043,8 @@ void Play::bounce(const Shot& s)  // 0x42845d
 
 void Play::update_shots(int list)
 {
-    std::erase_if(shots_[list], [&](Shot& s) {
+    std::vector<Shot> flying = std::exchange(shots_of(list), {});  // what is hit may throw new ones
+    std::erase_if(flying, [&](Shot& s) {
         const Weapon& w = *s.weapon;
         leave_tail(s);
         if (!s.fly(here_->scene.rock(), wind())) return true;
@@ -2024,14 +2076,15 @@ void Play::update_shots(int list)
             }
             const bool explodes = s.explodes() && !(effect & 0x10);
             if (!(effect & 0x20)) smoke_out(s);
-            if (explodes) blasts_[list].emplace_back(motions_, s, x, y);
+            if (explodes) blasts_of(list).emplace_back(motions_, s, x, y);
             if (!explodes || !(w.flags & 0x10)) show();
             return Ended;
         };
-        if (list == 0) {
+        if (list <= 0) {
             Soldiers::iterator leader, who;
             Actor* a = (w.ball_flags & 0x1f) == 10 ? first_enemy(s.body.rect(), leader, who) : nullptr;  // hits everybody
             if (!a) a = first_at(squad(), s.body.rect());
+            if (!a && list < 0) a = first_enemy(s.body.rect(), leader, who);
             if (a && strike(*a) == Ended) return true;
         } else {
             Soldiers::iterator leader, who;
@@ -2043,12 +2096,14 @@ void Play::update_shots(int list)
                 return true;
             }
         }
-        if (strike_prop(s, list) || strike_farce(s, list) || (list && strike_thing(s)) || strike_money_box(s)) return true;
+        if (strike_prop(s, list) || strike_farce(s, list) || (list && strike_thing(s, list)) || strike_money_box(s, list)) return true;
         const Shot::End end = s.land(motions_, here_->scene.rock());
         if (s.bounced_now) bounce(s);
         finish(s, list, end);
         return end != Shot::Flying;
     });
+    std::vector<Shot>& all = shots_of(list);
+    all.insert(all.begin(), std::make_move_iterator(flying.begin()), std::make_move_iterator(flying.end()));
 }
 
 void Play::update_blasts(int list)
@@ -2214,7 +2269,7 @@ void Play::update_enemies()
             if (e->control.gives_up) a.health = 0;
             shout(a, e->control, x, y);
             return direct(a, Role(e->role), action);
-        }, {}, nullptr, [&] { return boards = vehicle_at(a) != here_->vehicles.end(); }));
+        }, {}, nullptr, [&] { return boards = vehicle_at(a) != here_->vehicles.end(); }, pusher(a)));
         if (boards) {
             board(e);
             at = e;
@@ -2412,7 +2467,7 @@ void Play::tick(uint32_t input)  // 0x424c01
         burn(b, b.weapon->blast_at != 4, b.weapon->blast_at != 2);
         return !b.update(motions_);
     });
-    update_debris();
+    update_shots(-1);
     update_items();
     update_vehicles();
     update_waiting();
@@ -2519,7 +2574,7 @@ void Play::ride(uint32_t input)
     brake(a, true);
     arm();
     a.begin_tick();
-    a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t, uint32_t) { return direct(a, Player, demo_ ? demo_actions() : keys_.actions(input, a.result)); }, [&] { return use(); }));
+    a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t, uint32_t) { return direct(a, Player, demo_ ? demo_actions() : keys_.actions(input, a.result)); }, [&] { return use(); }, nullptr, {}, pusher(a)));
     splash(a);
     if (a.result & 0xc000000) hud_.react(Hud::Struck);
     fire(a, 1, -1);

@@ -1,5 +1,6 @@
 #include "game/game.h"
 
+#include "game/import.h"
 #include "game/snapshot.h"
 
 namespace hdk {
@@ -21,7 +22,7 @@ constexpr uint32_t kStopText = 0x76, kDeleteText = 0x78, kNobodyText = 0x88, kAl
 
 }  // namespace
 
-Game::Game(const std::filesystem::path& game_dir, const std::filesystem::path& saves) : assets_(game_dir), machine_(assets_.exe), store_(saves) { start_logos(); }
+Game::Game(const std::filesystem::path& game_dir, const std::filesystem::path& saves) : assets_(game_dir), machine_(assets_.exe), store_(saves, game_dir) { start_logos(); }
 
 void Game::show_black() { canvas_.fill(0, 0, Canvas::kWidth, Canvas::kHeight, 0); }
 
@@ -41,7 +42,10 @@ void Game::start_play() { play_ = std::make_unique<Play>(assets_, machine_, soun
 void Game::start_loaded()
 {
     try {
-        play_ = Snapshot::load(std::exchange(loaded_, {}), assets_, machine_, sounds_);
+        if (const auto original = std::exchange(original_, {}))
+            play_ = Import::load(*original, assets_, machine_, sounds_);
+        else
+            play_ = Snapshot::load(std::exchange(loaded_, {}), assets_, machine_, sounds_);
         play_->fade_in();
         play_->hold(last_buttons_);
     } catch (const std::exception& e) {
@@ -73,17 +77,24 @@ void Game::step_window(uint32_t buttons)
     } else {
         try {
             const SaveMenu::Result r = menu_->step(input_, store_, sounds_);
-            slot_ = menu_->slot();
+            const int slot = menu_->slot();
+            if (slot < SaveStore::kSlots) slot_ = slot;
             if (r == SaveMenu::Chosen) {
                 if (play_) {
                     save_game();
                 } else {
-                    loaded_ = store_.read(slot_);
+                    if (slot >= SaveStore::kSlots) {
+                        original_ = read_save(store_.originals()[size_t(slot - SaveStore::kSlots)].file, assets_.root);
+                        if (!original_->errors.empty()) throw FormatError("damaged saved game");
+                    } else {
+                        loaded_ = store_.read(slot_);
+                    }
                     title_->load();
                 }
             }
             if (r != SaveMenu::Open) menu_.reset();
         } catch (const std::exception& e) {
+            original_.reset();
             ask(e.what(), false);
         }
     }

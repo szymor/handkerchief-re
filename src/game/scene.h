@@ -154,6 +154,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend struct Import;
     struct View {
         Canvas& canvas;
         int x, y;

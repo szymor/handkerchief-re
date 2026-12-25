@@ -115,6 +115,7 @@ struct Shot {
 private:
     friend struct Item;
     friend struct Snapshot;
+    friend struct Import;
     uint8_t cells_touched(const Rock& rock) const;
     // 0x4276bc. Stopped: the end; Slid: no change of direction worth a sound.
     enum Bounce { Stopped, Slid, Turned };

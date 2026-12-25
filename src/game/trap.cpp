@@ -206,11 +206,11 @@ void Play::throw_fragment(uint32_t weapon, int x, int y, bool wet, int longer)
     shots_[0].push_back(s);
 }
 
-bool Play::strike_trap(Trap& t, const Shot& s)
+bool Play::strike_trap(Trap& t, const Shot& s, int list)
 {
     if (s.weapon->damage_kind & 0x40) return false;
-    hit_trap(t, s);
-    end_at_thing(s, 1);
+    hit_trap(t, s, list);
+    end_at_thing(s, list);
     return true;
 }
 
@@ -277,13 +277,13 @@ void Play::update_ground()  // after the scene has moved it
     }
 }
 
-void Play::hit_trap(Trap& t, const Shot& s)  // 0x4494a4
+void Play::hit_trap(Trap& t, const Shot& s, int list)  // 0x4494a4
 {
     if (!s.damage || (t.is(Trap::kArmoured) && !here_->scene.stripped(*t.object))) return;
     t.health -= s.damage;
     t.struck = s.vx > 0 ? 2 : 1;
     if (t.health > 0) return;
-    count(Progress::Wrecks);
+    if (list > 0) count(Progress::Wrecks);
     blow_up(t, false);
     here_->scene.block(t, false);
     here_->scene.switches().operate(t.object->text.at("switch"), int8_t(t.object->num.at("value")));

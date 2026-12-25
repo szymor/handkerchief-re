@@ -1,5 +1,6 @@
 // The whole game behind one call: buttons in; picture, palette and sounds out.
 #pragma once
+#include "formats/save.h"
 #include "game/play.h"
 #include "game/saves.h"
 #include "game/title.h"
@@ -55,7 +56,8 @@ private:
     bool asks_to_stop_ = false;
     Canvas behind_;  // the picture under a window
     Bytes loaded_;   // starts after the title screen
-    int slot_ = 0;   // last chosen
+    std::optional<SavedGame> original_;  // instead: saved by the original
+    int slot_ = 0;   // last chosen; not one of the original's, as nothing is saved there
     int logo_number_ = 0;
     int selected_ = 0;  // last choice in the title menu
     int wait_ticks_ = 0;

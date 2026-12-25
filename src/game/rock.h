@@ -30,6 +30,9 @@ public:
 
     void set(const Rect& r, uint8_t bits);    // 0x40bc5d
     void clear(const Rect& r, uint8_t bits);  // 0x40bd1d
+    // The side of a moving body that can be climbed: a ladder with a thin top, only
+    // where nothing else is (0x40bddd); and away again (0x40be7f).
+    void set_side(int x, int top, int bottom, bool there);
     // Copies the grid of a moving piece of ground, but not onto cells that have
     // any of the `keep` bits (0x40c38b).
     void stamp(const Grid& piece, int x, int y, uint8_t keep);

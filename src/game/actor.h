@@ -144,6 +144,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend struct Import;
     bool crouching_;
 };
 
@@ -205,7 +206,13 @@ public:
     // `board` says whether there is a vehicle to get into; the character then stops
     // right there, and the caller puts it inside.
     using Board = std::function<bool()>;
-    bool move(const Rock& rock, const Decide& decide, const Use& use = {}, const Actor* leader = nullptr, const Board& board = {});
+    // `push` moves solid things out of the way of heavy ones; it gets the pixels
+    // to go sideways and returns how many are left.
+    using Push = std::function<int(int dx)>;
+    bool move(const Rock& rock, const Decide& decide, const Use& use = {}, const Actor* leader = nullptr, const Board& board = {}, const Push& push = {});
+    bool solid() const { return (def_.flags & 0x800) && !(status & 0x10); }  // a container
+    bool heavy() const { return def_.traits & 0x8000000; }  // pushes those
+    void shove(const Rock& rock, int dx);  // the end of 0x41c892; it must not be in the grid
     void leave_trail(bool still, const Actor* leader = nullptr);  // in 0x418e47, after moving
     void reset_trail();            // 0x41d290: as if it had always been here
     void place(int x, int y, std::optional<bool> facing = {});      // 0x41d14e: puts the character there, standing

@@ -49,7 +49,6 @@ constexpr uint32_t kUsesDoors = 0x20000000;
 constexpr uint32_t kManned = 0x80000;  // ActorDef::flags: a vehicle, fired by those inside
 constexpr uint32_t kSlowTurn = 0x400000, kFollowsSlope = 0x800000, kCrouches = 0x40000000, kCrouchThrows = 0xc0000;
 
-constexpr uint32_t kPushes = 0x8000000;
 constexpr uint32_t kMoved = 0x80;  // Actor::hit
 constexpr int kFullSearch = 0x20;  // how far to look sideways when stuck, in pixels
 
@@ -242,6 +241,7 @@ Actor::Actor(const Motions& motions, uint32_t definition, int x, int y) : motion
     trail_write = std::max(trail_lag - 1, 0);
     trail_read = trail_back = trail_hold = def_.least_lag;
     trail.resize(size_t(def_.trail));
+    if (def_.trail && trail_read >= def_.trail) trail_read = 0;  // 0x483a40 has just one, and nobody follows it
     reset_trail();
 }
 
@@ -378,6 +378,20 @@ void Actor::hurt(int amount, uint32_t side)  // 0x41cfaa
     hit |= side;
     if (bearer) bearer->hit |= side;
     (bearer ? *bearer : *this).change_health(-amount);
+}
+
+void Actor::shove(const Rock& rock, int dx)
+{
+    Body b = body;
+    b.x += dx;
+    const int step = def_.flags & (kSinks | kFloats) ? 0 : 4;
+    const Rect r = b.rect();
+    const Probe p(rock, {r.left, r.top - (def_.headroom >> 16), r.right, r.bottom + step});
+    const uint8_t pass = status & kPassBodies ? uint8_t(~kBody) : 0xff;
+    const int n = p.fit_up(uint8_t(((p.bottom_bits(step / 4) & (kThin | kThinWater | kThinDrop)) | kSolid | kBody) & pass), 0xfb, b.h >> 2);
+    if (n < 0) return;
+    if (n >= step / 4) b.y = snapped(b.y, step, n);
+    body = b;
 }
 
 void Actor::end_tick(const Pond* pond, const Shower& shower, bool flinch)
@@ -599,7 +613,7 @@ bool Actor::shoot(int dx)
 }
 
 // 0x419c4f
-bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const Actor* leader, const Board& board)
+bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const Actor* leader, const Board& board, const Push& push)
 {
     std::reference_wrapper<const Rock> rock = start;  // another level's after an exit
     const uint32_t flags = def_.flags, before = result;
@@ -956,9 +970,8 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
         }
     }
 
-    // Heavy ones push solid things in their way (0x41d072), by whole pixels. The
-    // things themselves, containers, are not included yet.
-    if ((water || floor) && (def_.traits & kPushes)) dx &= ~0xffff;
+    // Heavy ones push solid things in their way (0x41d072), by whole pixels.
+    if ((water || floor) && (heavy() || (flags & 0x800))) dx = (push ? push(dx >> 16) : dx >> 16) * 0x10000;
 
     const int total_x = fraction_x + dx, total_y = fraction_y + dy;
     b.x += total_x >> 16;

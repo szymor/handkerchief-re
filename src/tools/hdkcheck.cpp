@@ -21,9 +21,13 @@ int main(int argc, char** argv)
     }
     try {
         if (argc > 2) {
-            const SaveSummary save = read_save(argv[2], argv[1]);
-            std::printf("%s, level %s\n%d records decoded, %d records of live objects not decoded\n", save.label.c_str(),
-                        save.level.c_str(), save.decoded, save.runtime_objects);
+            const SavedGame save = read_save(argv[2], argv[1]);
+            std::printf("%s, level %s\n%d records decoded\n", save.label.c_str(), save.level.c_str(), save.records);
+            for (const auto& [name, l] : save.levels)
+                std::printf("  %-6s %2zu and %2zu dead, %zu empty vehicles, %zu wrecks, %zu props\n", name.c_str(), l.dead[0].size(), l.dead[1].size(),
+                            l.vehicles.size(), l.wrecks.size(), l.props.size());
+            std::printf("  now: %zu enemies, %zu friends, %zu waiting, %zu and %zu shots, %zu items, %zu effects\n", save.sides[0].size(), save.sides[1].size(),
+                        save.waiting.size(), save.shots[0].size(), save.shots[1].size(), save.items.size(), save.behind.size() + save.effects.size() + save.front.size());
             for (const std::string& e : save.errors) std::printf("FAIL %s\n", e.c_str());
             return save.errors.empty() ? 0 : 1;
         }

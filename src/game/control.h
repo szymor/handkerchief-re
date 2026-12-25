@@ -47,6 +47,7 @@ public:
 
 private:
     friend struct Snapshot;
+    friend struct Import;
     struct Sight {
         int from = 0, to = 0;    // the allowed stretch
         const Actor* target = nullptr;
