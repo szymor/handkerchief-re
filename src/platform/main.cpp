@@ -1,10 +1,12 @@
 #include <SDL3/SDL_main.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
 
+#include "formats/gamedata.h"
 #include "game/game.h"
 #include "platform/platform.h"
 #include "platform/replay.h"
@@ -16,7 +18,9 @@ namespace {
 const char* kUsage =
     "usage: hdk [GAME_DIR] [options]\n"
     "GAME_DIR holds HDKWIN.exe and the original data. Without it hdk looks at\n"
-    "$HDK_DATA, the current directory and ~/.local/share/handkerchief.\n"
+    "$HDK_DATA, the current directory and ~/.local/share/handkerchief, and in\n"
+    "HDKWIN below each of them.\n"
+    "  --any-version     do not insist on the version of HDKWIN.exe\n"
     "  --fullscreen      start in full screen (F11 or Alt+Enter switches)\n"
     "  --scale MODE      integer (default) or fit (F10 switches)\n"
     "  --no-sound\n"
@@ -29,11 +33,11 @@ const char* kUsage =
     "  --trace N         headless: also print checksums every N ticks\n"
     "  --shot FILE       headless: save the last picture as BMP\n"
     "  --wav FILE        headless: save the sound as WAV\n"
-    "Keys besides the game's own: F1 pause, F2 save, F4 stop the game, Escape back.\n";
+    "Keys besides the game's own: F1 pause, F2 save, F3 choose keys, F4 stop the game, Escape back.\n";
 
 struct Args {
     std::filesystem::path data, saves, record, replay, shot, wav;
-    bool headless = false;
+    bool headless = false, any_version = false;
     Platform::Options platform;
     std::optional<uint64_t> ticks;
     uint64_t trace = 0;
@@ -66,16 +70,33 @@ std::filesystem::path data_home()
     return {};
 }
 
-std::filesystem::path find_game()
+std::filesystem::path find_game(const std::filesystem::path& given)
 {
     std::vector<std::filesystem::path> places;
-    const char* own = std::getenv("HDK_DATA");
-    if (own) places.push_back(own);
-    places.insert(places.end(), {".", "HDKWIN", "Handkerchief FULL/HDKWIN"});
-    if (const auto dir = data_home(); !dir.empty()) places.push_back(dir);
+    if (!given.empty()) {
+        places.push_back(given);
+    } else {
+        if (const char* own = std::getenv("HDK_DATA"); own && *own) places.push_back(own);
+        places.push_back(std::filesystem::current_path());
+        if (const auto dir = data_home(); !dir.empty()) places.push_back(dir);
+    }
     for (const auto& p : places)
-        if (has_game(p)) return p;
-    throw FormatError("the original game was not found; give its folder as the first argument");
+        for (const char* below : {"", "HDKWIN", "Handkerchief FULL/HDKWIN"})
+            if (const auto dir = *below ? p / below : p; has_game(dir)) return dir;
+    std::string text = "The original game was not found.\n\nThis program needs the files of your own copy of Handkerchief for Windows:\n"
+                       "HDKWIN.exe and the folders Bitmap, System and Wav. Looked in:\n";
+    for (const auto& p : places) text += "\n  " + p.string();
+    if (given.empty()) {
+        text += "\n\nPut them in the last of these, or start the program with their folder:\n  hdk FOLDER";
+    }
+    throw FormatError(text);
+}
+
+void check(const Args& args)
+{
+    const GameData found = check_game(args.data, args.any_version);
+    if (!found.problem.empty()) throw FormatError(found.problem);
+    if (!found.missing.empty()) std::fprintf(stderr, "hdk: no Wav folder, so there will be no sound\n");
 }
 
 Args parse(int argc, char** argv)
@@ -89,6 +110,7 @@ Args parse(int argc, char** argv)
         };
         if (o == "--fullscreen") a.platform.fullscreen = true;
         else if (o == "--no-sound") a.platform.sound = false;
+        else if (o == "--any-version") a.any_version = true;
         else if (o == "--headless") a.headless = true;
         else if (o == "--saves") a.saves = value();
         else if (o == "--record") a.record = value();
@@ -111,7 +133,6 @@ Args parse(int argc, char** argv)
     if (!a.headless && (!a.shot.empty() || !a.wav.empty() || a.trace))
         throw FormatError("--shot, --wav and --trace need --headless");
     if (!a.record.empty() && !a.replay.empty()) throw FormatError("--record and --replay exclude each other");
-    if (a.data.empty()) a.data = find_game();
     if (a.saves.empty() && !a.headless) a.saves = data_home();
     return a;
 }
@@ -183,9 +204,10 @@ int run_window(const Args& args)
     if (!args.record.empty()) recorder.emplace(args.record);
     Platform platform(args.platform);
     if (args.platform.sound) platform.open_sound(std::make_unique<Mixer>(args.data, sound_list(game.exe())));
+    game.set_code_name([&](int code) { return platform.code_name(code); });
     const uint64_t ticks = args.ticks.value_or(args.replay.empty() ? UINT64_MAX : replay.size());
     for (uint64_t t = 0; t < ticks && !game.finished() && platform.poll(); ++t) {
-        uint32_t buttons = platform.take_buttons();
+        uint32_t buttons = platform.take_buttons(game.controls(), game.in_menu(), game.wants_code());
         if (!args.replay.empty()) buttons = t < replay.size() ? replay[size_t(t)] : 0;
         if (recorder) recorder->add(buttons);
         game.tick(buttons);
@@ -202,11 +224,17 @@ int run_window(const Args& args)
 
 int main(int argc, char** argv)
 {
+    Args args;
+    bool parsed = false;
     try {
-        const Args args = parse(argc, argv);
+        args = parse(argc, argv);
+        parsed = true;
+        args.data = find_game(args.data);
+        check(args);
         return args.headless ? run_headless(args) : run_window(args);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "hdk: %s\n", e.what());
+        if (parsed && !args.headless && !isatty(STDERR_FILENO)) show_message(e.what());  // started from a menu
         return 1;
     }
 }

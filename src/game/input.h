@@ -14,12 +14,17 @@ enum Button : uint32_t {
     kTurncoat = 1 << 6,
     kJump = 1 << 7,
     kCrouch = 1 << 8,
+    kChooseKeys = 1 << 15,  // F3: opens the window to choose keys
     // Only for menus. The original reads these keys apart from the game's own.
     kConfirm = 1 << 16,
     kPause = 1 << 17,  // F1
     kCancel = 1 << 18,
     kSave = 1 << 19,   // F2
     kStop = 1 << 20,   // F4
+    // Options of the player's, set as long as they are on.
+    kUpOnlyClimbs = 1 << 21,    // up does not jump
+    kDownOnlyClimbs = 1 << 22,  // down does not crouch
+    // From bit 23 on: a key that was just pressed, while the controls window waits for one.
 };
 
 // Turns held buttons into menu steps (0x411690, 0x4114f9).
@@ -34,6 +39,7 @@ public:
         cancel = pressed & kCancel;
         save = pressed & kSave;
         stop = pressed & kStop;
+        controls = pressed & kChooseKeys;
         // Windows repeats held keys; its rate is a user setting, so these
         // two numbers do not come from the game.
         constexpr int kDelay = 12, kInterval = 3;
@@ -47,7 +53,7 @@ public:
         before_ = held;
     }
     int move = 0, side = 0;  // -1: up, left
-    bool confirm = false, cancel = false, save = false, stop = false;
+    bool confirm = false, cancel = false, save = false, stop = false, controls = false;
     uint32_t before() const { return before_; }
     int ticks_held() const { return ticks_held_; }
 

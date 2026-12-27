@@ -141,6 +141,7 @@ class KeyControl {
 public:
     explicit KeyControl(bool crouching = false) : crouching_(crouching) {}
     uint32_t actions(uint32_t keys, uint32_t last_result);
+    bool up_jumps = true, down_crouches = true;  // the player's choice
 
 private:
     friend struct Snapshot;

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Handkerchief
+Comment=Play the 1999 action game with your own copy of its files
+Exec=hdk
+Icon=handkerchief
+Categories=Game;ActionGame;
+Terminal=false
+StartupWMClass=handkerchief

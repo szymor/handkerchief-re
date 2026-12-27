@@ -101,6 +101,18 @@ original's Key Configuration dialog (resource 1492).
 latch a new press of bits 0-13. A latch stays set until the key is released
 (`0x414c2a`) or the game clears all latches (`0x414ce6`).
 
+- The dialog (`0x415242`) has a column for the keyboard (names at `0x47b5b8`) and one for the
+  joystick (`0x47b798`), and both options (configuration +0x94 and +0x98, used in `0x41f2e5`).
+  It allows the same key twice. Reset restores all of it (`0x414d49`).
+- With "Move Down to Crouch" off, only the crouch key changes the posture. With "Move Up to Jump"
+  off, up still climbs and enters.
+- Menus never use the chosen keys (`0x411690`, `0x4114f9`).
+- The original keeps the choice in each saved game (`0x414d79`). The port has one file for it,
+  `controls.cfg` beside its saved games, and ignores the choice in the original's.
+- The port's window (`src/game/controls.cpp`) stands in the title menu where the original has
+  Network, and opens with F3 during play. A key that is taken changes places, so that no action
+  is ever without one. The left stick always acts as the direction pad.
+
 ### Palette
 Slot settings are written in `0x451629`; palettes load in `0x40f779`, pixels in
 `0x40e294`. The 256 entries are divided like this:
@@ -923,7 +935,6 @@ happens when the last billboard of a level falls.
 ## Not yet traced
 - Most class fields
 - Purpose of a few numeric fields in `CCastMK` and `CTrap`
-- Key configuration (dialog 1492) is not ported
 - Which run-time objects sit in each layer between `ITEM` and `FRONT`
 - Meaning of most command-line switches (parser at `0x4516ae`)
 

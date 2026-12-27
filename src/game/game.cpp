@@ -22,7 +22,11 @@ constexpr uint32_t kStopText = 0x76, kDeleteText = 0x78, kNobodyText = 0x88, kAl
 
 }  // namespace
 
-Game::Game(const std::filesystem::path& game_dir, const std::filesystem::path& saves) : assets_(game_dir), machine_(assets_.exe), store_(saves, game_dir) { start_logos(); }
+Game::Game(const std::filesystem::path& game_dir, const std::filesystem::path& saves) : assets_(game_dir), machine_(assets_.exe), store_(saves, game_dir)
+{
+    if (!saves.empty()) controls_ = Controls::load(controls_file_ = saves / "controls.cfg");
+    start_logos();
+}
 
 void Game::show_black() { canvas_.fill(0, 0, Canvas::kWidth, Canvas::kHeight, 0); }
 
@@ -68,12 +72,34 @@ void Game::ask(const std::string& text, bool asks)
     question_.emplace(text, asks);
 }
 
+void Game::open_controls()
+{
+    behind_ = canvas_;
+    controls_menu_.emplace(controls_);
+}
+
+void Game::step_controls(uint32_t buttons)
+{
+    const ControlsMenu::Result r = controls_menu_->step(input_, int(buttons >> kCodeShift), sounds_);
+    if (r == ControlsMenu::Open) return;
+    const bool changed = r == ControlsMenu::Accepted && controls_ != controls_menu_->controls();
+    if (changed) controls_ = controls_menu_->controls();
+    controls_menu_.reset();
+    try {
+        if (changed && !controls_file_.empty()) controls_.save(controls_file_);
+    } catch (const std::exception& e) {
+        ask(e.what(), false);
+    }
+}
+
 void Game::step_window(uint32_t buttons)
 {
     if (question_) {
         const Question::Answer a = question_->step(input_, sounds_);
         if (a != Question::Open) question_.reset();
         if (std::exchange(asks_to_stop_, asks_to_stop_ && a == Question::Open) && a == Question::Yes) return stop_play();
+    } else if (controls_menu_) {
+        step_controls(buttons);
     } else {
         try {
             const SaveMenu::Result r = menu_->step(input_, store_, sounds_);
@@ -102,6 +128,7 @@ void Game::step_window(uint32_t buttons)
     if (window_open()) {
         assets_.palette.clear_offsets();
         if (menu_) menu_->draw(canvas_, assets_, store_);
+        if (controls_menu_) controls_menu_->draw(canvas_, assets_, code_name_);
         if (question_) question_->draw(canvas_, assets_);
     } else if (play_) {
         play_->hold(buttons);
@@ -176,6 +203,7 @@ void Game::tick(uint32_t buttons)
             if (play_->followers()) return open_menu(true, true);
             return ask(assets_.exe.resource_string(kNobodyText), false);
         }
+        if (input_.controls) return open_controls();
         play_->step(canvas_, buttons);
         if (play_->over(input_.confirm)) return stop_play();
         machine_.present();
@@ -187,6 +215,7 @@ void Game::tick(uint32_t buttons)
         machine_.present();
         return;
     }
+    if (result == Title::AskControls) return open_controls();
     if (result == Title::AskLoad) return open_menu(false, false);
     selected_ = title_->selected();
     title_.reset();
@@ -209,7 +238,7 @@ uint64_t Game::state_checksum() const
     h.add(uint32_t(input_.ticks_held()));
     h.add(uint32_t(wait_ticks_));
     h.add(uint32_t(selected_ << 8 | finished_));
-    if (window_open()) h.add(uint32_t(slot_ << 2 | (question_ ? 2 : 0) | (menu_ ? 1 : 0)));
+    if (window_open()) h.add(uint32_t(slot_ << 3 | (controls_menu_ ? 4 : 0) | (question_ ? 2 : 0) | (menu_ ? 1 : 0)));
     if (logo_) h.add(uint32_t(logo_number_)), h.add(logo_->state());
     if (title_)
         for (uint32_t v : title_->state()) h.add(v);

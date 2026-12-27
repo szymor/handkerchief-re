@@ -10,6 +10,23 @@ namespace hdk {
 namespace {
 constexpr uint32_t kTitleTile = 0x28008000, kFrameTile = 0x8003, kMarkerTile = 0xd801e;
 constexpr int kCopyrightText = 4;
+
+// A menu entry that the original has no picture for: heavier letters in its colours.
+void draw_entry(Canvas& canvas, const Assets& assets, const char* text, int middle, int y, bool bright)
+{
+    static Canvas letters;
+    const int w = 120, h = tile_text_height(assets, kLargeFont), left = middle - w / 2;
+    letters.fill(0, 0, w, h, 0);
+    draw_tile_text(letters, assets, text, kLargeFont, w / 2, 0, Align::Centre);
+    const auto stamp = [&](int dx, int dy, uint8_t color) {
+        for (int row = 0; row < h; ++row)
+            for (int x = 0; x < w; ++x)
+                if (letters.pixels[size_t(row * Canvas::kWidth + x)]) canvas.fill(left + x + dx, y + row + dy, 1, 1, color);
+    };
+    for (int dx : {1, 2}) stamp(dx, 1, 0x51);
+    for (int dx : {0, 1}) stamp(dx, 0, bright ? 0xd5 : 0xa1);
+}
+
 }  // namespace
 
 Logo::Logo(Assets& assets, SoundQueue& sounds, Which which) : assets_(assets), which_(which)
@@ -113,7 +130,11 @@ void Menu::draw(Canvas& canvas, const Assets& assets, const Machine& machine)
         const int x = kX + kBorder + 38 + kItems[i].dx, y = kY + kBorder + 2 + i * 20;
         // The highlight follows the markers one frame later, as in the original.
         const uint32_t tile = kItems[i].tile + (i == drawn_ ? 1 : 0);
-        assets.draw_tile(canvas, tile, x, y + kItems[i].dy);
+        if (i == Title::Controls - Title::NewGame) {  // instead of the original's Network, which the port has not
+            draw_entry(canvas, assets, "CONTROLS", kX + kW / 2, y - 4, i == drawn_);
+        } else {
+            assets.draw_tile(canvas, tile, x, y + kItems[i].dy);
+        }
         if (i != selected_) continue;
         assets.draw_tile(canvas, marker, x - 4 - assets.tile_rect(kMarkerTile).w, y);
         assets.draw_tile(canvas, marker, x + assets.tile_rect(tile).w + 4, y);
@@ -165,10 +186,11 @@ Title::Result Title::step(Canvas& canvas, const MenuInput& input, SoundQueue& so
     } else if (fade_ >= 0) {
         chosen_ = menu_.update(input, sounds);
         const bool asks = chosen_ == Continue - NewGame;
-        // The original opens a screen for Network. Here it acts as if the player had backed out.
-        if (asks || chosen_ == Network - NewGame) chosen_ = -1;
+        const bool controls = chosen_ == Controls - NewGame;
+        if (asks || controls) chosen_ = -1;
         menu_.draw(canvas, assets_, machine_);
         if (asks) return AskLoad;
+        if (controls) return AskControls;
     }
     return Running;
 }

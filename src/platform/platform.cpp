@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <sstream>
 
-#include "game/input.h"
 
 namespace hdk {
 
@@ -15,56 +15,10 @@ namespace {
 
 [[noreturn]] void fail(const char* what) { throw FormatError(std::string(what) + ": " + SDL_GetError()); }
 
-// Default keys from 0x47b548. In menus the original also accepts Shift, Ctrl,
-// Z, X, C, Enter and Space (0x411690).
-uint32_t key_buttons(SDL_Scancode key)
-{
-    switch (key) {
-    case SDL_SCANCODE_UP: return kUp;
-    case SDL_SCANCODE_DOWN: return kDown;
-    case SDL_SCANCODE_LEFT: return kLeft;
-    case SDL_SCANCODE_RIGHT: return kRight;
-    case SDL_SCANCODE_Z: return kSwitch | kConfirm;
-    case SDL_SCANCODE_X: return kShoot | kConfirm;
-    case SDL_SCANCODE_C: return kTurncoat | kConfirm;
-    case SDL_SCANCODE_A: return kJump;
-    case SDL_SCANCODE_S: return kCrouch;
-    case SDL_SCANCODE_F1: return kPause;
-    case SDL_SCANCODE_F2: return kSave;
-    case SDL_SCANCODE_F4: return kStop;
-    case SDL_SCANCODE_ESCAPE:
-    case SDL_SCANCODE_BACKSPACE: return kCancel;
-    case SDL_SCANCODE_RETURN:
-    case SDL_SCANCODE_KP_ENTER:
-    case SDL_SCANCODE_SPACE:
-    case SDL_SCANCODE_LSHIFT:
-    case SDL_SCANCODE_RSHIFT:
-    case SDL_SCANCODE_LCTRL:
-    case SDL_SCANCODE_RCTRL: return kConfirm;
-    default: return 0;
-    }
-}
-
-// The original numbers pad buttons 1-5 and knows nothing of their position, so
-// this layout is our own.
-uint32_t pad_buttons(int button)
-{
-    switch (button) {
-    case SDL_GAMEPAD_BUTTON_DPAD_UP: return kUp;
-    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return kDown;
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return kLeft;
-    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return kRight;
-    case SDL_GAMEPAD_BUTTON_SOUTH: return kJump | kConfirm;
-    case SDL_GAMEPAD_BUTTON_WEST: return kShoot;
-    case SDL_GAMEPAD_BUTTON_EAST: return kTurncoat | kCancel;
-    case SDL_GAMEPAD_BUTTON_NORTH: return kSwitch;
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return kCrouch;
-    case SDL_GAMEPAD_BUTTON_START: return kConfirm | kPause;
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return kSave;
-    case SDL_GAMEPAD_BUTTON_BACK: return kStop;
-    default: return 0;
-    }
-}
+// The game knows keys and buttons by SDL's numbers.
+static_assert(SDL_SCANCODE_Z == 29 && SDL_SCANCODE_UP == 82 && SDL_SCANCODE_F1 == 58 && SDL_SCANCODE_LCTRL == 224 && SDL_SCANCODE_ESCAPE == 41);
+static_assert(SDL_GAMEPAD_BUTTON_SOUTH == 0 && SDL_GAMEPAD_BUTTON_BACK == 4 && SDL_GAMEPAD_BUTTON_START == 6 && SDL_GAMEPAD_BUTTON_LEFT_SHOULDER == 9 &&
+              SDL_GAMEPAD_BUTTON_DPAD_UP == 11 && SDL_GAMEPAD_BUTTON_COUNT <= kPadExtra - kPadCode);
 
 constexpr uint32_t kPadSource = 1u << 16, kAxisSource = 1u << 17;
 
@@ -83,6 +37,45 @@ bool any_input_device()
 }
 
 }  // namespace
+
+void show_message(const std::string& text)
+{
+    SDL_SetAppMetadata("Handkerchief", nullptr, "handkerchief");
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) && !SDL_Init(SDL_INIT_VIDEO)) return;
+    constexpr int kLetter = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE, kLine = kLetter + 6, kBorder = 24;
+    std::vector<std::string> lines;  // cut to the width of the window
+    constexpr size_t kLongest = size_t(Canvas::kWidth - 2 * kBorder) / kLetter;
+    std::istringstream in(text + "\n\nPress any key.");
+    for (std::string line; std::getline(in, line);) {
+        while (line.size() > kLongest) {
+            size_t at = line.rfind(' ', kLongest);
+            if (at == std::string::npos || at == 0) at = kLongest;
+            lines.push_back(line.substr(0, at));
+            line.erase(0, at + (line[at] == ' '));
+        }
+        lines.push_back(line);
+    }
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    if (SDL_CreateWindowAndRenderer("Handkerchief", Canvas::kWidth, Canvas::kHeight, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
+        SDL_SetRenderLogicalPresentation(renderer, Canvas::kWidth, Canvas::kHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        for (bool open = true; open;) {
+            SDL_SetRenderDrawColor(renderer, 24, 28, 48, 255);
+            SDL_RenderClear(renderer);
+            SDL_SetRenderDrawColor(renderer, 240, 240, 230, 255);
+            float y = kBorder;
+            for (const std::string& line : lines) SDL_RenderDebugText(renderer, kBorder, y, line.c_str()), y += kLine;
+            SDL_RenderPresent(renderer);
+            SDL_Event e;
+            if (!SDL_WaitEventTimeout(&e, 500)) continue;
+            do {
+                if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
+                if (e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) open = false;
+            } while (SDL_PollEvent(&e));
+        }
+    }
+    SDL_Quit();
+}
 
 Platform::Platform(const Options& options) : scaling_(options.scaling)
 {
@@ -165,25 +158,53 @@ void Platform::play(const std::vector<SoundEvent>& events)
     SDL_UnlockAudioStream(audio_);
 }
 
-void Platform::press(uint32_t source, uint32_t buttons, bool down)
+void Platform::press(uint32_t source, int code, bool down)
 {
-    if (!buttons) return;
-    if (down) {
-        pressed_ |= buttons & ~held();
-        sources_[source] = buttons;
-    } else {
+    if (code <= 0 || code >= kCodes) return;
+    if (!down) {
         sources_.erase(source);
+    } else if (sources_.emplace(source, code).second) {
+        pressed_.insert(code);
+        last_ = code;
     }
 }
 
-uint32_t Platform::held() const
+uint32_t Platform::take_buttons(const Controls& controls, bool menu, bool wants_code)
 {
-    uint32_t all = 0;
-    for (const auto& [source, buttons] : sources_) all |= buttons;
-    return all;
+    std::set<int> held = std::exchange(pressed_, {});
+    for (const auto& [source, code] : sources_) held.insert(code);
+    const int code = std::exchange(last_, 0);
+    return controls.buttons(held, menu) | (wants_code ? uint32_t(code) << kCodeShift : 0u);
 }
 
-uint32_t Platform::take_buttons() { return held() | std::exchange(pressed_, 0); }
+std::string Platform::code_name(int code) const
+{
+    if (code >= kPadExtra) {
+        constexpr const char* kExtra[] = {"Right stick up", "Right stick down", "Right stick left", "Right stick right", "Left trigger", "Right trigger"};
+        return kExtra[code - kPadExtra];
+    }
+    if (code >= kPadCode) {
+        const auto button = SDL_GamepadButton(code - kPadCode);
+        switch (pads_.empty() ? SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN : SDL_GetGamepadButtonLabel(pads_.begin()->second, button)) {
+        case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+        case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+        case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+        case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+        case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+        case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+        case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+        case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+        default: break;
+        }
+        constexpr const char* kPlaces[] = {"Lower", "Right", "Left", "Upper", "Back", "Guide", "Start", "Left stick", "Right stick", "Left shoulder", "Right shoulder", "Pad up", "Pad down", "Pad left", "Pad right"};
+        return size_t(button) < std::size(kPlaces) ? kPlaces[button] : "Button " + std::to_string(button);
+    }
+    // The label on the player's keyboard, if the game's font has its letters.
+    const auto plain = [](const char* s) { return s && *s && std::all_of(s, s + std::strlen(s), [](char c) { return c >= ' ' && c <= '~'; }); };
+    const char* const label = SDL_GetKeyName(SDL_GetKeyFromScancode(SDL_Scancode(code), SDL_KMOD_NONE, false));
+    const char* const place = SDL_GetScancodeName(SDL_Scancode(code));
+    return plain(label) ? label : plain(place) ? place : "Key " + std::to_string(code);
+}
 
 bool Platform::poll()
 {
@@ -198,10 +219,10 @@ bool Platform::poll()
                 scaling_ = scaling_ == Scaling::Integer ? Scaling::Fit : Scaling::Integer;
                 apply_scaling();
             } else {
-                press(e.key.scancode, key_buttons(e.key.scancode), true);
+                press(e.key.scancode, int(e.key.scancode) < kPadCode ? int(e.key.scancode) : 0, true);
             }
             break;
-        case SDL_EVENT_KEY_UP: press(e.key.scancode, key_buttons(e.key.scancode), false); break;
+        case SDL_EVENT_KEY_UP: press(e.key.scancode, int(e.key.scancode) < kPadCode ? int(e.key.scancode) : 0, false); break;
         case SDL_EVENT_WINDOW_FOCUS_LOST: sources_.clear(); break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: apply_scaling(); break;
         case SDL_EVENT_WINDOW_EXPOSED: redraw(); break;
@@ -217,14 +238,21 @@ bool Platform::poll()
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP:
-            press(kPadSource | e.gbutton.button, pad_buttons(e.gbutton.button), e.gbutton.down);
+            press(kPadSource | e.gbutton.button, kPadCode + e.gbutton.button, e.gbutton.down);
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-            // A direction counts from half way out, as in 0x4115a3.
-            const bool x = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX, y = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY;
-            if (!x && !y) break;
-            press(kAxisSource | (x ? 0 : 1), x ? kLeft : kUp, e.gaxis.value < -16384);
-            press(kAxisSource | (x ? 2 : 3), x ? kRight : kDown, e.gaxis.value > 16384);
+            // A direction counts from half way out, as in 0x4115a3. The left stick is another direction pad.
+            constexpr int kPad = kPadCode + SDL_GAMEPAD_BUTTON_DPAD_UP;
+            const int axis = e.gaxis.axis;
+            int low = 0, high = 0;
+            if (axis == SDL_GAMEPAD_AXIS_LEFTX) low = kPad + 2, high = kPad + 3;
+            if (axis == SDL_GAMEPAD_AXIS_LEFTY) low = kPad, high = kPad + 1;
+            if (axis == SDL_GAMEPAD_AXIS_RIGHTX) low = kPadExtra + 2, high = kPadExtra + 3;
+            if (axis == SDL_GAMEPAD_AXIS_RIGHTY) low = kPadExtra, high = kPadExtra + 1;
+            if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) high = kPadExtra + 4;
+            if (axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) high = kPadExtra + 5;
+            press(kAxisSource | uint32_t(axis * 2), low, e.gaxis.value < -16384);
+            press(kAxisSource | uint32_t(axis * 2 + 1), high, e.gaxis.value > 16384);
             break;
         }
         default: break;

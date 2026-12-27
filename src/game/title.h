@@ -40,8 +40,8 @@ private:
 
 class Title {
 public:
-    // AskLoad: the player wants to choose a saved game; time stands still until then.
-    enum Result { Running, DemoEnded, NewGame, Continue, Network, Exit, AskLoad };
+    // AskLoad, AskControls: the player wants to choose a saved game or keys; time stands still until then.
+    enum Result { Running, DemoEnded, NewGame, Continue, Controls, Exit, AskLoad, AskControls };
     // `selected` is the entry that was chosen last time.
     Title(Assets& assets, Machine& machine, SoundQueue& sounds, int selected);
     Result step(Canvas& canvas, const MenuInput& input, SoundQueue& sounds);

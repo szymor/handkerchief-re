@@ -1,6 +1,7 @@
 // The whole game behind one call: buttons in; picture, palette and sounds out.
 #pragma once
 #include "formats/save.h"
+#include "game/controls.h"
 #include "game/play.h"
 #include "game/saves.h"
 #include "game/title.h"
@@ -22,6 +23,11 @@ public:
     std::vector<SoundEvent> take_sounds() { return sounds_.take(); }
     const Exe& exe() const { return assets_.exe; }
 
+    const Controls& controls() const { return controls_; }
+    bool in_menu() const { return !play_ || window_open(); }
+    bool wants_code() const { return controls_menu_ && controls_menu_->waiting(); }  // see kCodeShift
+    void set_code_name(CodeName name) { code_name_ = std::move(name); }
+
     uint64_t state_checksum() const;    // simulation only
     uint64_t picture_checksum() const;  // what is on the screen
 
@@ -34,9 +40,11 @@ private:
     void start_play();
     void start_loaded();
     // Windows over the picture, which stands still meanwhile.
-    bool window_open() const { return menu_ || question_; }
+    bool window_open() const { return menu_ || question_ || controls_menu_; }
     void step_window(uint32_t buttons);
     void open_menu(bool saves, bool alone);
+    void open_controls();
+    void step_controls(uint32_t buttons);
     void ask(const std::string& text, bool asks);
     void save_game();
     void stop_play();
@@ -53,6 +61,10 @@ private:
     std::optional<SaveMenu> menu_;
     bool leaves_followers_ = false;  // when the game is saved now
     std::optional<Question> question_;
+    std::optional<ControlsMenu> controls_menu_;
+    Controls controls_;
+    std::filesystem::path controls_file_;  // empty: only in memory
+    CodeName code_name_ = [](int code) { return (code < kPadCode ? "Key " : "Button ") + std::to_string(code % kPadCode); };
     bool asks_to_stop_ = false;
     Canvas behind_;  // the picture under a window
     Bytes loaded_;   // starts after the title screen

@@ -1,8 +1,6 @@
 // A running level: the player, the camera and the scenery.
 //
 // Also plays the title screen: a squad that finds its own way through a level.
-//
-// Still missing (docs/porting-plan.md): the other enemies, vehicles and scenes.
 #pragma once
 #include <list>
 #include <map>

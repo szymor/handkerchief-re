@@ -212,15 +212,15 @@ uint32_t KeyControl::actions(uint32_t keys, uint32_t last_result)
 {
     constexpr uint32_t kPressedDown = kDown << kPressedShift, kPressedCrouch = kCrouch << kPressedShift;
     uint32_t out = keys & ~(kCrouch | kPressedCrouch);
-    if (keys & (kUp | kJump)) {
+    if (keys & (up_jumps ? kUp | kJump : kJump)) {
         if (!crouching_) out |= kJump;
         crouching_ = false;
     }
     if (out & 0x40000) out |= 0x6040000;
     if (!(last_result & kCrouching)) crouching_ = false;
-    if (keys & (kPressedCrouch | kPressedDown))
+    if (keys & (down_crouches ? kPressedCrouch | kPressedDown : kPressedCrouch))
         crouching_ = !crouching_;
-    else if ((keys & (kDown | kLeft | kRight)) == kDown && (last_result & (kWalked | kBlocked)) == kWalked)
+    else if (down_crouches && (keys & (kDown | kLeft | kRight)) == kDown && (last_result & (kWalked | kBlocked)) == kWalked)
         crouching_ = true;
     return crouching_ ? out | kCrouch : out;
 }

@@ -129,10 +129,10 @@ fights. Everything else in the other levels came with milestone 5.
 **Done when** the game can be finished from New Game to the ending.
 
 ### 6. Finish and release
-- [ ] Full playthroughs on keyboard and on gamepad
-- [ ] A screen to choose keys and buttons
-- [ ] Clear message when game data is missing or is a different version
-- [ ] Packaging without game data, plus build and install instructions
+- [ ] Full playthroughs on keyboard and on gamepad, by a person
+- [x] A screen to choose keys and buttons
+- [x] Clear message when game data is missing or is a different version
+- [x] Packaging without game data, plus build and install instructions
 - [ ] Optional improvements, off by default
 
 ### Later

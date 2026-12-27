@@ -2399,6 +2399,7 @@ int Play::enemy_state() const
 void Play::step(Canvas& canvas, uint32_t buttons)
 {
     const uint32_t input = with_pressed(buttons, held_);
+    keys_.up_jumps = !(buttons & kUpOnlyClimbs), keys_.down_crouches = !(buttons & kDownOnlyClimbs);
     if (trade_) {
         step_trade(canvas, buttons & kConfirm & ~held_);
         held_ = buttons;
