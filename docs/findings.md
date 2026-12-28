@@ -440,6 +440,10 @@ centred between grenade and target.
   bomber that crouches or has no grenades left.
 - A weapon's +0x20 is an effect left behind at every step, such as the red trail of
   a bomb that turns enemies (`0x428235`).
+- **Thin floors:** they stop a falling shot only below the height it started from, or, if somebody
+  fired it, below the one that person stands on (+0x70). A shot's own height is not added, because
+  `0x426e91` runs before it is known. All recorded positions of debris agree: 81 in `b0`'s
+  opening, 97 where a vehicle blows up in the rain.
 - **Ends of a shot:** at a wall smoke, an effect and a sound (`0x428af4`); when its time
   is up the wall effect, for some (`0x428c5f`); when its pictures are over smoke, for some
   only one time in four (`0x428e51`). Under open sky in rain the smoke is another one
@@ -982,8 +986,8 @@ happens when the last billboard of a level falls.
 **Check:** 21 recordings (400 to 1000 ticks) in which the original's calls of the sound functions were
 logged with volume, pan and pitch. Weather, boarding, hits and weapons agree. The rain in `b0` starts
 again a few ticks apart, because the original's fades run on a timer of their own. Left are small
-differences in volume and pan (a position one step apart), vehicles and ponds too far away to be
-heard, and `b0`'s opening scene, where a piece of debris lands two ticks apart from tick 307 on.
+differences in volume and pan (a position one step apart), and vehicles and ponds too far away to be
+heard.
 
 ## Not yet traced
 - Most class fields

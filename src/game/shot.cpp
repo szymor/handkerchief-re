@@ -98,7 +98,7 @@ Shot::Shot(const Motions& motions, const Weapon& w, const Launch& from)
     // On level ground the y value is not mirrored; it lifts grenades both ways.
     vy = w.speed[from.slope][1] * (from.slope % 6 && !from.debris ? side : 1) + from.vy;
     if (from.aimed) vx = from.vx, vy = from.vy, life = w.own_life;
-    if (!floor_y) floor_y = from.y + w.h * 2;
+    if (!floor_y) floor_y = from.y;  // 0x426e91, which does not know the height yet
     const bool right = from.aimed ? vx >= 0 : from.right;
     anim.sequence = from.crew > 0 ? w.crew_look[right][std::min(from.crew, 3) - 1] : w.look[right];
     const AnimStep s = motions.step(anim.sequence, 0);
