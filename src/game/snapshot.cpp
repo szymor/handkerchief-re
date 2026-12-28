@@ -7,7 +7,7 @@
 namespace hdk {
 
 namespace {
-constexpr uint32_t kVersion = 2, kEnd = 0x21444e45;
+constexpr uint32_t kVersion = 3, kEnd = 0x21444e45;
 constexpr uint32_t kNoLink = ~0u;
 }  // namespace
 
@@ -18,7 +18,7 @@ public:
     explicit SaveArchive(Play& play) : play_(play) {}
     Play& play_;
     std::vector<const Object*> objects;  // of the level that is being saved or loaded
-    uint32_t version = kVersion;         // 1 has no covers
+    uint32_t version = kVersion;         // 1 has no covers; before 3 everybody sat in a vehicle at once
 };
 
 class SaveWriter : public SaveArchive {
@@ -392,6 +392,15 @@ void Snapshot::scene(A& a, Scene& s)
     }
 }
 
+// How many of a row sit in the vehicle.
+template <typename A>
+void Snapshot::crew(A& a, int& aboard, const std::optional<Actor>& rider, const Play::Soldiers& row)
+{
+    if (a.version > 2) one(a, aboard);
+    else if constexpr (A::kLoading) aboard = rider ? int(row.size()) : 0;
+    if (aboard < 0 || aboard > int(rider ? row.size() : 0)) throw FormatError("damaged saved game");
+}
+
 template <typename A>
 void Snapshot::soldier(A& a, Play::Soldier& s, Play::Place& at)
 {
@@ -406,6 +415,7 @@ void Snapshot::soldier(A& a, Play::Soldier& s, Play::Place& at)
     object(a, mark);
     if constexpr (A::kLoading) s.mark = mark ? &at.marks[mark] : nullptr;
     soldiers(a, s.followers, at);
+    crew(a, s.aboard, s.rider, s.followers);
 }
 
 template <typename A>
@@ -512,6 +522,7 @@ void Snapshot::whole(A& a, Play& p)
     one(a, p.player_);
     maybe_actor(a, p.motions_, p.rider_);
     soldiers(a, p.squad_, *p.here_);
+    crew(a, p.aboard_, p.rider_, p.squad_);
     soldiers(a, p.sent_, *p.here_);
     object(a, p.sign_);
     all(a, p.next_id_, p.followers_before_, p.sign_ticks_, p.sign_read_, p.swapped_, p.place_, p.name_ticks_, p.keys_.crouching_, p.tick_, p.dead_ticks_, p.held_,

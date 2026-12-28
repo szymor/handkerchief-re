@@ -765,6 +765,10 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
                 next = Move::Jump;
             }
         }
+        if (board && (leader->def_.traits & 0x40000) && board()) {  // whoever is right behind a vehicle gets in
+            result = kOnFloor | kNoControl | kTurning | kNoShooting | kNoThrowing;
+            return false;
+        }
         if (copy & 3) intent |= 3;
         if (ladder >= 0) {
             face = ladder;

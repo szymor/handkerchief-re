@@ -82,6 +82,7 @@ private:
         const Object* key_hole = nullptr;  // where a key man goes
         Mark* mark = nullptr;   // of an enemy that leads others or is alone
         int medals = 0;         // +0x124: a follower with five becomes a stronger one
+        int aboard = 0;         // how many followers, from the first, sit in the vehicle; the others walk behind it
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -221,8 +222,12 @@ private:
     void man(Soldier& s);
     static bool leaves(Actor& a);
     static void brake(Actor& a, bool manned);
-    static void climb_out(const Actor& vehicle, Actor& rider, Soldiers& crew);
-    void park(Actor&& vehicle, Actor& rider, Soldiers& crew);
+    static Soldiers::iterator outside(Soldiers& row, int aboard) { return std::next(row.begin(), aboard); }
+    static void climb_out(const Actor& vehicle, Actor& rider, Soldiers& crew, int aboard);
+    void park(Actor&& vehicle, Actor& rider, Soldiers& crew, int aboard);
+    void settle(Actor& who);
+    bool climb_in(Actor& who, const Actor& vehicle);
+    const Soldier* first_ally() const;
     std::list<Actor>::iterator vehicle_at(const Actor& who);
     Actor take_vehicle(Actor& who);
     void abandon(Actor& a);
@@ -309,6 +314,7 @@ private:
     Actor player_;  // or the vehicle the player is in
     std::optional<Actor> rider_;  // the player, while inside one
     Soldiers squad_;  // followers, in the order they walk; the first lends its weapon
+    int aboard_ = 0;  // how many of them, from the first, sit in the player's vehicle; the others walk behind it
     Soldiers sent_;  // small soldiers on their way to the enemy, key men to a key hole
     int next_id_ = kPlayerId + 1;
     int followers_before_ = 0;

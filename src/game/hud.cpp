@@ -7,6 +7,7 @@ namespace hdk {
 
 namespace {
 
+constexpr uint32_t kDead = 0x80fb;
 constexpr int kPanelTop = 352, kRowX = 0x30, kRowY = kPanelTop + 6;  // rows for followers come below
 constexpr uint32_t kTopBar = 0x28008005, kPanel[] = {0x28000001, 0x28000002, 0x28000004};
 constexpr uint32_t kDigits = 0xb8;
@@ -20,6 +21,15 @@ constexpr uint32_t kNightText = 0x8110;
 void box(Canvas& canvas, int left, int top, int right, int bottom, int color)
 {
     canvas.fill(left, top, right - left, bottom - top, uint8_t(color));
+}
+
+// The name in a row, or what ails its owner (0x41e6bb).
+uint32_t face_of(const Actor& a)
+{
+    if (!a.health) return kDead;
+    if (a.poison) return a.poison < 0 ? 0x80fd : 0x80fc;
+    if (a.cold) return a.cold < 0 ? 0x80fe : 0x80ff;
+    return a.def().face_tile;
 }
 
 }  // namespace
@@ -36,7 +46,7 @@ WeaponLabel weapon_label(const Exe& exe, int kind)
     return {exe.str(exe.u32(at)), uint8_t(exe.u32(at + 8)), exe.u32(at + 12)};
 }
 
-void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, Goal goal, bool off)
+void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, bool strong, int money, int world, Goal goal, bool off)
 {
     assets_.draw_tile(canvas, kTopBar, 0, 0);
     int x = 0;
@@ -46,22 +56,23 @@ void Hud::draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& r
     }
     for (size_t i = 0; i < std::size(bars_); ++i) {
         if (i < rows.size())
-            draw_row(canvas, machine, rows[i], bars_[i], int(i));
+            draw_row(canvas, machine, rows[i], bars_[i], int(i), rows.size() == 1);
         else
             bars_[i] = {};
     }
-    draw_weapon(canvas, weapon_label(assets_.exe, weapon).icon);
+    draw_weapon(canvas, weapon_label(assets_.exe, weapon).icon, strong);
     draw_screen(canvas, machine, money, world, goal, off);
 }
 
-void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place)  // 0x434b01, 0x41e6bb
+void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place, bool alone)  // 0x434b01, 0x41e6bb
 {
     constexpr int kHealthy = 0xaa, kAmmo[] = {0, 0x55, 0xb0, 0xbb, 0x54, 0x8b};
-    constexpr uint32_t kDead = 0x80fb, kPointer = 0x5817a, kRejoicing = 0x1000800c, kGhost = 0x47f9d0;
+    constexpr uint32_t kPointer = 0x5817a, kPointerBelow = 0x5817b, kBothArms = 0x5817d, kRejoicing = 0x1000800c, kGhost = 0x47f9d0;
     const Actor& a = *row.who;
     const int x = kRowX, y = kRowY + place * 20;
     if (bars.who != &a) bars = {&a, {}, {}};
-    uint32_t face = a.def().face_tile, look = a.def().status_tile;
+    const uint32_t face = face_of(a);
+    uint32_t look = a.def().status_tile;
     if ((a.status & 0x400) && !(a.def().traits & 0xc0000)) look = a.def().va == kGhost ? 0x10008012 : kRejoicing + (place ? 0 : 0x80001b6);  // 0x42e388, 0x4395c1
     if ((a.status & 0x400) && is_runner(a.def().va)) look = a.def().status_tile + 1;  // 0x4371ce
     if ((a.status & 0x400) && a.def().va == 0x47f5f0) look = 0x1000800e;  // 0x438d2c
@@ -69,11 +80,11 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
     if (row.novice && (a.status & 0x400)) look = 0x18008201;  // 0x43abe6
     int color = kHealthy;
     if (!a.health)
-        face = look = kDead;
+        look = kDead;
     else if (a.poison)
-        face = a.poison < 0 ? 0x80fd : 0x80fc, color = a.poison < 0 ? 0xfb : 0xf9;
+        color = a.poison < 0 ? 0xfb : 0xf9;
     else if (a.cold)
-        face = a.cold < 0 ? 0x80fe : 0x80ff, color = a.cold < 0 ? 0xfd : 0xfe;
+        color = a.cold < 0 ? 0xfd : 0xfe;
     const auto tile = [&](uint32_t id, int at_x, int at_y, bool centred, bool above) {
         if (!id) return;
         id += uint32_t(machine.tile_step(id));
@@ -81,18 +92,25 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
         assets_.draw_tile(canvas, id, x + at_x - (centred ? r.w / 2 : 0), y + at_y - (above ? r.h : 0));
     };
     if (row.gone) return tile(face, 0x80, 0x12, false, false);
-    if (row.heals) tile(0x8006, 0x40, 7, true, false);  // 0x43192c
+    if (row.heals && place) tile(0x8006, 0x40, 7, true, false);  // 0x43192c
     if (row.medals) {  // 0x43aeb9; the stronger ones have a single one of another kind (0x43c90b)
         const bool strong = a.def().traits & 0x20000;
         const uint32_t medal = strong ? 0x8005 : 0x8004;
         const int step = assets_.tile_rect(medal).w + 4, n = strong ? 1 : row.medals;
         for (int i = 0; i < n; ++i) tile(medal, 0x40 - (step * n - 4) / 2 + i * step, 7, false, false);
     }
-    if (place == 1 && row.ammo && !row.heals) tile(kPointer, 12, 0, false, false);  // lends its weapon
-    if (place)
+    if (place && row.ammo) {  // 0x43540d
+        if (a.def().traits & 0x20000)
+            tile(kBothArms, 12, 0, false, false);
+        else if (place == 1)
+            tile(kPointer, 12, 0, false, false);  // lends its weapon
+    }
+    if (place) {
         tile(face, 0x40, -4, true, false);
-    else
-        tile(face, 0x80, 0x12, false, false);
+    } else if (alone && (a.def().traits & 0xc0000)) {  // 0x43533b: only a vehicle, when nobody walks behind it
+        tile(row.aboard ? face_of(*row.aboard) : face, 0x80, 0x12, false, false);
+        if (row.ammo) tile(kPointerBelow, 0x70, 12, false, false);
+    }
     tile(look, place ? 0x70 : 0x40, 0xf, true, true);
     draw_bar(canvas, machine, bars.health, x + 0x80, y + 2, a.max_health >> 16, a.health >> 16, place ? 5 : 6, color, 0x15, 125);
     draw_bar(canvas, machine, bars.ammo, x + 0x80, y + 10, row.ammo_max, row.ammo, 3, row.heals ? 0xcb : kAmmo[row.arms], 0x1f, 25);
@@ -115,7 +133,7 @@ void Hud::draw_bar(Canvas& canvas, const Machine& machine, Bar& bar, int x, int 
     if (full > bar.shown) box(canvas, x + 1 + bar.shown, y + 1, x + 1 + full, y + 1 + height, machine.frame & 1 ? 0x2b : 0x6d);
 }
 
-void Hud::draw_weapon(Canvas& canvas, uint32_t icon)  // 0x435c94
+void Hud::draw_weapon(Canvas& canvas, uint32_t icon, bool strong)  // 0x435c94
 {
     if (icon != icon_) {
         icon_ = icon;
@@ -123,6 +141,7 @@ void Hud::draw_weapon(Canvas& canvas, uint32_t icon)  // 0x435c94
     } else if (slide_) {
         slide_ -= 2;
     }
+    if (strong) assets_.draw_tile(canvas, 0x178, 8, kPanelTop + 0x10);
     assets_.draw_tile(canvas, icon, 8, kPanelTop + 0x1c + slide_);
 }
 

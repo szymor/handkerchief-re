@@ -299,8 +299,8 @@ a player in 2007. Over the next 249 ticks players, followers, enemies, items, pr
 random numbers were the same in every tick, with two exceptions that are not about loading:
 the recorded camera leaves out the shaking, and going through a door while it rains draws 20
 random numbers more for the picture only. About 3000 damaged files were either refused or
-played on without a crash. Not compared: a save made inside a vehicle, or with small soldiers
-on their way.
+played on without a crash. Two saves made inside a vehicle, one with the followers still outside,
+load with everybody in the right place. Not compared: a save with small soldiers on their way.
 
 ### Tools
     cmake -S . -B build -G Ninja && cmake --build build
@@ -677,10 +677,17 @@ found; it can only change sounds and when a guard shouts.
   and the boss's. Update `0x432db6`, hit `0x43343a`, end `0x43360f`, HUD `0x433bd6`.
 - **Boarding** (`0x432c96`) happens inside the movement step (`0x419c4f`), before doors.
   It ends the move with result 0x1400049; poison, cold and the shooting counters are
-  cleared. Boarding a manned vehicle adds to its crew. The next press gets the player
-  out one tick later, 4 pixels higher.
-- **Crew:** a soldier marker with a vehicle puts the leader inside; its followers walk
-  behind. Those inside are silent (message 0xb) and never learn that they hit something.
+  cleared, and whoever gets in is turned to the left (message 0xf). The next press gets the
+  player out one tick later, 4 pixels higher.
+- **Followers board one by one:** the vehicle becomes the head of the row. The one right behind
+  it gets in when it touches it (`0x419c4f` calls `0x432c96`, sound 0x50) and becomes a child of
+  the rider; then it is the next one's turn, in the same tick. Those still outside walk behind,
+  are drawn, can be hit and have rows in the panel. They stay behind if the player gets out first.
+  Only those inside lend a weapon, count as crew and stand at the vehicle's place afterwards.
+  Nobody is healed meanwhile (`0x43168a`), and only a key man outside can go to a key hole.
+  Enemies' squads run the same code (read, never seen in a recording).
+- **Crew:** a soldier marker with a vehicle puts its followers inside at once, since they start
+  at the same place. Those inside are silent (message 0xb) and never learn that they hit something.
 - **Fire** (`0x41db15`): one shot whose look depends on the crew, or a fan of up to eight
   (weapon flag 0x20000000). Up to twelve bombs at once (`0x41e329`).
 - Shots pass empty vehicles. A destroyed one drops nothing and stays as a wreck; the
@@ -690,7 +697,9 @@ found; it can only change sounds and when a guard shouts.
 
 **Check:** six recordings of the title's squad (299 to 899 ticks) and two of a player's ride (car
 and robot, 299 ticks each) agree. A jumper's ride agrees as well. Not recorded: plane, submarine and gun posts used
-by the player, vehicles in rain, and a crew inside the player's vehicle. The original
+by the player, and vehicles in rain. Six recordings (230 to 340 ticks) of a nurse, or a hen and a
+key man, who get into the player's vehicle, are left outside or follow it while it moves agree in
+every tick; the camera differs only because the recorder moves the player. The original
 itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 
 ### Switches, moving ground and water
@@ -924,7 +933,12 @@ happens when the last billboard of a level falls.
   (`0x41e6bb`).
 - A follower's row has its name plate (definition +0xe4), a small picture (+0xe8, or
   another one when hit: `0x42e388`, ghosts `0x4395c1`), health and ammunition. An arrow
-  marks the one that lends its weapon.
+  marks the one that lends its weapon (`0x43540d`), another tile every strong one with
+  ammunition. The player's vehicle shows the name and stock of the first one inside; the name
+  only when nobody walks behind it (`0x43533b`). The player's own row has no name.
+- The weapon's picture comes from the first follower (message 0x12): a nurse with something
+  left shows HEALING (6), though the player keeps the pistol. A strong one adds the red tile
+  0x178 behind it (`0x435c94`).
 - The screen on the right (`0x4357f9`) shows the world's emblem from `0x489bd0`, or
   noise when hit or changed; below it the money, seven digits.
 
@@ -932,6 +946,9 @@ happens when the last billboard of a level falls.
 - 105 sounds are listed at `0x4a5ba8` as {number, copies, name, flags}. `copies`
   is how many can play at once; when all are busy a new one is dropped (`0x45cc88`).
 - Files come from `Wav`, or `Wav/8bit` if missing there (`0x45c406`). All are PCM.
+- The title's demo is silent: every sound with a place goes through `0x42683a`, which refuses
+  if the world's flags contain 0x10020, and the title's are 0x34 (`0x4555d1`).
+- Opening a window (`0x40f001`) does nothing to the sounds, so loops go on. The port does the same.
 - Volume and pan are in 1/100 dB. A 40 ms timer runs the fades (`0x45c70b`).
 - Sounds with flag 2 (music, jingles) start two timer steps later in the original.
   The port starts them at once.

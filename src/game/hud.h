@@ -28,10 +28,11 @@ public:
         int medals = 0;
         bool novice = false;  // the player without a Master
         bool gone = false;    // the player has turned into a butterfly
+        const Actor* aboard = nullptr;  // the first one inside the player's vehicle
     };
     // What the screen says there is to do: an enemy to beat, nothing, or nothing any more.
     enum class Goal { Fight, None, Done };
-    void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, int money, int world, Goal goal, bool off = false);  // `off`: during a scene
+    void draw(Canvas& canvas, const Machine& machine, const std::vector<Row>& rows, int weapon, bool strong, int money, int world, Goal goal, bool off = false);  // `off`: during a scene
 
     // Three signs one above the other, for a while (0x435e7d).
     struct Banner {
@@ -53,9 +54,9 @@ private:
         const Actor* who = nullptr;
         Bar health, ammo;
     };
-    void draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place);
+    void draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place, bool alone);
     void draw_bar(Canvas& canvas, const Machine& machine, Bar& bar, int x, int y, int full, int now, int height, int color, int empty, int blink);
-    void draw_weapon(Canvas& canvas, uint32_t icon);
+    void draw_weapon(Canvas& canvas, uint32_t icon, bool strong);
     void draw_screen(Canvas& canvas, const Machine& machine, int money, int world, Goal goal, bool off);
 
     const Assets& assets_;

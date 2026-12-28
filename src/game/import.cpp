@@ -62,6 +62,7 @@ void Import::whole()
     p_.banner_ = {};
     p_.caption_ = {};
     p_.squad_.clear();
+    p_.aboard_ = 0;
     p_.sent_.clear();
     p_.here_->enemies.clear();
 
@@ -377,6 +378,7 @@ Play::Soldier Import::squad(const SavedObject& o)
             p_.equip(s.followers.back().actor);
         }
         if (&head == &o) break;
+        if (row == &head.children) s.aboard = int(row->size());
     }
     if (!mark) return s;
     leaders_[id] = s.id;
@@ -421,6 +423,7 @@ void Import::player(const SavedObject& o)
             p_.squad_.back().actor.reach = 80;
         }
         if (&me == &o) break;
+        if (row == &me.children) p_.aboard_ = int(row->size());
     }
 }
 
