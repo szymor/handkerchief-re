@@ -59,18 +59,8 @@ File header(const Bytes& data)
 
 }  // namespace
 
-SaveStore::SaveStore(std::filesystem::path dir, const std::filesystem::path& game_dir) : dir_(std::move(dir))
+SaveStore::SaveStore(std::filesystem::path dir) : dir_(std::move(dir))
 {
-    for (int i = 1; i <= kSlots && !game_dir.empty(); ++i) {  // 0x452200
-        try {
-            char name[24];
-            std::snprintf(name, sizeof name, "User/User%.2d.HDK", i);
-            const std::filesystem::path file = find_nocase(game_dir, name);
-            const auto label = save_label(file);
-            if (label) originals_.push_back({label->empty() ? "Data " + std::to_string(i) : printable(*label).substr(0, kLongestName), file});
-        } catch (const std::exception&) {  // not there
-        }
-    }
     if (dir_.empty()) return;
     for (int i = 0; i < kSlots; ++i) {
         std::error_code none;
@@ -225,8 +215,7 @@ SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQ
     }
     if (input.cancel) return Cancelled;
     if (input.move) {
-        const int places = SaveStore::kSlots + (saves_ ? 0 : int(store.originals().size()));
-        slot_ = (slot_ + input.move + places) % places;
+        slot_ = (slot_ + input.move + SaveStore::kSlots) % SaveStore::kSlots;
         sounds.play(sound::kMenuMove);
     }
     if (input.side) {
@@ -234,11 +223,6 @@ SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQ
         sounds.play(sound::kMenuMove);
     }
     if (!input.confirm) return Open;
-    if (slot_ >= SaveStore::kSlots) {
-        if (action_ != Go && action_ != Cancel) return Open;  // not ours to change
-        sounds.play(sound::kMenuSelect);
-        return action_ == Go ? Chosen : Cancelled;
-    }
     const auto& old = store.name(slot_);
     if (action_ != Cancel && !old && !(saves_ && action_ == Go)) return Open;  // nothing there
     sounds.play(sound::kMenuSelect);
@@ -261,16 +245,14 @@ void SaveMenu::draw(Canvas& canvas, const Assets& assets, const SaveStore& store
     constexpr int kW = 448, kH = 296, kX = (Canvas::kWidth - kW) / 2, kY = (Canvas::kHeight - kH) / 2, kLine = 19;
     const auto marker = [&](int x, int y) { assets.draw_tile(canvas, kMarkerTile, x, y + 4); };
     draw_frame(canvas, assets, kFrameTile, kX, kY, kW, kH, 0);
-    const bool originals = slot_ >= SaveStore::kSlots;
-    draw_tile_text(canvas, assets, saves_ ? "SAVE DATA" : originals ? "LOAD ORIGINAL DATA" : "LOAD DATA", kLargeFont, kX + kW / 2, kY + 14, Align::Centre);
+    draw_tile_text(canvas, assets, saves_ ? "SAVE DATA" : "LOAD DATA", kLargeFont, kX + kW / 2, kY + 14, Align::Centre);
     const Canvas::Area before = canvas.area();
     canvas.set_area({kX + 16, kY, kX + kW - 16, kY + kH});
-    const int lines = originals ? int(store.originals().size()) : SaveStore::kSlots;
-    for (int i = 0; i < lines; ++i) {
+    for (int i = 0; i < SaveStore::kSlots; ++i) {
         const int x = kX + 48, y = kY + 40 + i * kLine;
-        const bool here = i == slot_ % SaveStore::kSlots;
+        const bool here = i == slot_;
         if (here && !editing_) marker(x - 20, y);
-        const std::string text = here && editing_ ? name_ : originals ? store.originals()[size_t(i)].name : store.name(i).value_or("Data " + std::to_string(i + 1) + "  - - -");
+        const std::string text = here && editing_ ? name_ : store.name(i).value_or("Data " + std::to_string(i + 1) + "  - - -");
         draw_tile_text(canvas, assets, text, kLargeFont, x, y, Align::Left);
         if (!here || !editing_ || !(ticks_ & 8)) continue;
         int at = x;
@@ -281,13 +263,12 @@ void SaveMenu::draw(Canvas& canvas, const Assets& assets, const SaveStore& store
     canvas.set_area(before);
     const char* const actions[kActions] = {saves_ ? "Save" : "Load", "Rename", "Delete", "Cancel"};
     for (int i = 0; i < kActions; ++i) {
-        if (originals && (i == Rename || i == Delete) && i != action_) continue;
         const int x = kX + 72 + i * 102, y = kY + kH - 58;
         draw_tile_text(canvas, assets, actions[i], kLargeFont, x, y, Align::Centre);
         if (i == action_) marker(x - 44, y), marker(x + 36, y);
     }
     const char* const hint = "Up/Down: letter   Left/Right: move   Button: OK";
-    draw_tile_text(canvas, assets, editing_ ? hint : !saves_ && !originals && !store.originals().empty() ? "Further down: data saved by the original game" : note_, kSmallFont, kX + kW / 2, kY + kH - 30, Align::Centre);
+    draw_tile_text(canvas, assets, editing_ ? hint : note_, kSmallFont, kX + kW / 2, kY + kH - 30, Align::Centre);
     if (question_) question_->draw(canvas, assets);
 }
 

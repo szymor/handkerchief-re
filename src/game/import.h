@@ -1,4 +1,5 @@
-// Goes on with a game that the original has saved (User/UserNN.HDK).
+// Goes on with a game that the original has saved (User/UserNN.HDK). Only for
+// comparing with the original; the game itself does not offer it.
 #pragma once
 #include "formats/save.h"
 #include "game/play.h"

@@ -454,17 +454,4 @@ SavedGame read_save(const std::filesystem::path& save, const std::filesystem::pa
     return out;
 }
 
-std::optional<std::string> save_label(const std::filesystem::path& save)
-{
-    try {
-        const Bytes data = read_file(save);
-        if (data.empty()) return {};
-        for (const RawRecord& rec : split_records(data))
-            if (rec.name == "info") return Reader(data.data() + rec.offset, rec.size).str();
-        return "";
-    } catch (const FormatError&) {
-    }
-    return {};
-}
-
 }  // namespace hdk

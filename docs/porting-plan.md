@@ -124,7 +124,7 @@ fights. Everything else in the other levels came with milestone 5.
   and shops (the vending machines)
 - [x] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`).
   Choosing one's own keys belongs to milestone 6
-- [x] Reading the original's save files
+- [x] Reading the original's save files (for comparisons only, not offered in the game)
 
 **Done when** the game can be finished from New Game to the ending.
 

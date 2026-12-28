@@ -74,7 +74,5 @@ struct SavedGame {
 };
 
 SavedGame read_save(const std::filesystem::path& save, const std::filesystem::path& game_dir);
-// The label alone, which may be missing; nothing if the file is no saved game.
-std::optional<std::string> save_label(const std::filesystem::path& save);
 
 }  // namespace hdk

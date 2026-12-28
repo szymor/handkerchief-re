@@ -56,8 +56,7 @@ F2 saves only while somebody follows you, and costs you all followers. Save boxe
 ## Saved games
 
 Saved games and chosen keys are in `~/.local/share/handkerchief`. Games saved by the original
-are offered too, if its `User` folder is there: choose Continue and go below the tenth place.
-They are only read.
+are not offered.
 
 `hdk --help` lists all options.
 

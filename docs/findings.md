@@ -903,9 +903,8 @@ flash.
 - The port's files (`save1.sav` to `save10.sav` in `~/.local/share/handkerchief`) are not the
   original's format. They hold a version, a checksum and the whole running game
   (`src/game/snapshot.cpp`), but nothing from the original's files.
-- The load window has a second page, below the tenth place, if `User` in the game folder has files
-  of the original's. They can be loaded, but the port never writes to them. Saving goes to the
-  port's own places.
+- The game does not offer files saved by the original. The code that continues them
+  (`src/game/import.cpp`) is kept for comparing both programs.
 
 **Check:** 392 games, four in each of the 98 levels, were saved in the middle of random play and
 loaded into a second game. Both went on for 60 ticks with the same keys and stayed the same in
