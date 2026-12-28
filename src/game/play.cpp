@@ -436,7 +436,7 @@ void Play::play_music(int id)  // 0x452439
     if (id >= 0) music_handle_ = sounds_.play(id, true);
 }
 
-void Play::Place::bury(Actor&& who, int side)
+void Play::bury(Actor&& who, int side)
 {
     if (who.def().va == kGhost || is_runner(who.def().va)) return;  // 0x4394bd, 0x436fde
     who.turn_coat();
@@ -446,11 +446,15 @@ void Play::Place::bury(Actor&& who, int side)
     lay_down(std::move(who), side);
 }
 
-void Play::Place::lay_down(Actor&& who, int side)
+void Play::lay_down(Actor&& who, int side)
 {
     const size_t most = side ? 16 : 32;
-    if (bodies[side].size() >= most) bodies[side].pop_back();
-    bodies[side].push_front(std::move(who));
+    std::list<Actor>& bodies = here_->bodies[side];
+    if (bodies.size() >= most) {
+        quiet(bodies.back());
+        bodies.pop_back();
+    }
+    bodies.push_front(std::move(who));
 }
 
 // 0x445df3, 0x43dd53: every tick, since a switch may call more enemies later.
@@ -912,7 +916,7 @@ void Play::blow_up(const Actor& a, int pieces, int list, uint32_t blast)  // 0x4
         flash(a.def().wreck_flash, a.body.x, a.body.y);
     }
     const Rect r = a.body.rect();
-    for (int i = 0; i < pieces; ++i) throw_piece((r.left + r.right) / 2, (r.top + r.bottom) / 2, a.result & 0x2000, list);
+    for (int i = 0; i < pieces; ++i) throw_piece((r.left + r.right) / 2, (r.top + r.bottom) / 2, list);
     sound_at(0x1e, a.body.x, a.body.y);
 }
 
@@ -1239,7 +1243,7 @@ void Play::update_squad()  // 0x4196af
         if (!boards) fire(a, 1, -1);
         if (!a.health) {
             die(a);
-            here_->bury(std::move(a), 1);
+            bury(std::move(a), 1);
             squad_.erase(s);
             arm();
             continue;
@@ -2029,8 +2033,7 @@ void Play::finish_tick(Actor& a, const Rect& stood, int row)
     const std::optional<Pond> pond = a.result & 0x2000 ? here_->scene.pond_at(stood) : std::nullopt;
     a.end_tick(pond ? &*pond : nullptr, here_->scene.shower(), !(tick_ & 3));
     if (a.def().traits & kVehicle) return;
-    const int x = a.body.x, y = a.body.y, volume = a.status & 0x100 ? 0 : -200, rain = here_->scene.conditions().rain;
-    const bool enemy = a.status & 0x200;
+    const int volume = a.status & 0x100 ? 0 : -200;
     if (a.fumes & (Actor::kFrost | Actor::kHeat)) smoke(a, 15, a.fumes & Actor::kFrost ? kFrostSmoke : kHeatSmoke, 0, -0x10000);
     if (a.fumes & Actor::kPoison) smoke(a, 7, kPoisonSmoke, kPoisonSmokeInRain, -0x20000);
     if (!a.cold && !a.poison) {
@@ -2042,6 +2045,14 @@ void Play::finish_tick(Actor& a, const Rect& stood, int row)
             start_loop(a.suffering, 0x20, a.body, volume, 0x1000);
         a.effects |= 0x2000;
     }
+    tread(a, row);
+}
+
+// The steps, the only part of it left for a leader who changes sides or gives somebody up in this tick.
+void Play::tread(Actor& a, int row)
+{
+    const int x = a.body.x, y = a.body.y, volume = a.status & 0x100 ? 0 : -200, rain = here_->scene.conditions().rain;
+    const bool enemy = a.status & 0x200;
     const bool walks = (a.result & 0x12) == 0x12;
     bool splashing = false;
     if (walks && (a.result & 0x10000000) && !(a.result & 0x2000) && rain == 2) {
@@ -2200,6 +2211,7 @@ void Play::update_shots(int list)
             if (!(effect & 0x20)) smoke_out(s);
             if (explodes) blasts_of(list).emplace_back(motions_, s, x, y);
             if (!explodes || !(w.flags & 0x10)) show();
+            if (!(effect & 0x40)) finish(s, list, Shot::BurntOut);  // smokes once more
             return Ended;
         };
         if (list <= 0) {
@@ -2307,7 +2319,7 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
         if (!boards) fire(a, 0, -1);
         if (!a.health) {
             die(a);
-            here_->bury(std::move(a), 0);
+            bury(std::move(a), 0);
             row.erase(s);
             if (leader->mark) --leader->mark->followers;
             muster(*leader);
@@ -2435,12 +2447,12 @@ void Play::update_enemies()
             for (Soldier& f : e->followers) {  // 0x419926
                 f.actor.health = 0;
                 f.actor.bearer = nullptr;
-                here_->lay_down(std::move(f.actor), 0);
+                lay_down(std::move(f.actor), 0);
             }
             die(a);
             // The original tells them all with the counter of this very loop, which ends it.
             const bool over = is_boss(a) && beat(a);
-            here_->bury(std::move(a), 0);
+            bury(std::move(a), 0);
             here_->drop(e);
             if (over) return;
             continue;
@@ -2452,12 +2464,14 @@ void Play::update_enemies()
         }
         if (is_boss(a) && (a.hit & 0x300)) {  // 0x42f475: only ever gives up its followers
             if (!e->followers.empty() && !is_boss(e->followers.back().actor)) {
+                tread(a, int(e->followers.size()) + 1);
                 turn(e, std::prev(e->followers.end()));
                 a.turn_coat();
                 update_followers(e, nullptr);
                 continue;
             }
         } else if (!vehicle && (a.hit & 0x300)) {
+            tread(a, int(e->followers.size()) + 1);
             if (turn(e, e) == e) {
                 --e->ticks;  // its wait starts at once
                 continue;
@@ -2699,7 +2713,7 @@ void Play::update_player(uint32_t input)
         for (Soldier& s : squad_) {
             s.actor.health = 0;
             s.actor.bearer = nullptr;
-            here_->lay_down(std::move(s.actor), 1);
+            lay_down(std::move(s.actor), 1);
         }
         squad_.clear();
         player_.bearer = nullptr;

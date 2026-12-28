@@ -122,8 +122,6 @@ private:
         // An enemy without followers that turns leaves an empty slot in the original's
         // list (0x412a48), which is never filled. These are the ones before the first enemy.
         int gaps = 0;
-        void bury(Actor&& who, int side);
-        void lay_down(Actor&& who, int side);  // 0x4254d2: `who` may still have to die
     };
 
     struct View {  // where the picture is on the screen, and where the player can walk without moving it
@@ -139,11 +137,14 @@ private:
     void tick(uint32_t input);
     void press(Actor& enemy, Actor* target);  // hurts whom it touches
     void hush(Actor& a);
+    void bury(Actor&& who, int side);
+    void lay_down(Actor&& who, int side);  // 0x4254d2: `who` may still have to die
     void quiet(Actor& a);
     void quiet_scene();
     void sound_weather();
     void quiet_weather();
     void finish_tick(Actor& a, const Rect& stood, int row);
+    void tread(Actor& a, int row);
     uint32_t play_plain(int id, bool loop = false) { return silent() ? 0 : sounds_.play(id, loop); }  // 0x426855: without a place
     void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
@@ -247,7 +248,7 @@ private:
     bool beat(const Actor& boss);
     Hud::Goal goal() const;
     void ride(uint32_t input);
-    void throw_piece(int x, int y, bool wet = false, int list = -1);
+    void throw_piece(int x, int y, int list = -1);
     void drive(Actor& a);
     void splash(const Actor& a);
     void smoke(const Actor& a, int mask, uint32_t look, uint32_t wet_look, int vy);

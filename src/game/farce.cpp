@@ -105,7 +105,8 @@ void Play::update_farce(Farce& f)  // 0x4444fb
 }
 
 // 0x427c5a: debris. It hurts the other side of whoever blew up, otherwise everybody (0x425456).
-void Play::throw_piece(int x, int y, bool wet, int list)
+// Even under water it is dry for its first step.
+void Play::throw_piece(int x, int y, int list)
 {
     const int r = machine_.level_random();
     Launch from;
@@ -114,11 +115,9 @@ void Play::throw_piece(int x, int y, bool wet, int list)
     from.slope = machine_.level_random() & 3;
     from.vx = machine_.level_random();
     from.vy = machine_.level_random();
-    from.wet = wet;
     from.debris = true;
     Shot s(motions_, *armoury_.get(kDebris[r & 1]), from);
     s.life = std::max(s.life + (r >> 3), 0);
-    s.wet = wet;
     s.owner = -1;
     shots_of(list).push_back(s);
 }
@@ -136,6 +135,7 @@ void Play::end_at_thing(const Shot& s, int list)  // 0x4288e7
     if (!s.touched) sound_at(w.hit_sound[1], s.body.x, s.body.y, 0, any_pitch());
     burst(s, list, s.body.x, s.body.y);
     if (!s.explodes() || !(w.flags & 0x10)) flash(w.armour_effect[s.vx >= 0], s.body.x, s.body.y);
+    finish(s, list, Shot::BurntOut);
 }
 
 // 0x4449c1, 0x4288e7: true if the shot ended at the house or the like.

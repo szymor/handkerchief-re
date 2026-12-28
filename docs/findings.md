@@ -444,6 +444,9 @@ centred between grenade and target.
   fired it, below the one that person stands on (+0x70). A shot's own height is not added, because
   `0x426e91` runs before it is known. All recorded positions of debris agree: 81 in `b0`'s
   opening, 97 where a vehicle blows up in the rain.
+- **Debris** thrown under water is dry for its first step (`0x426e91` clears +0x68), then wet.
+- **After a hit** a shot also goes through the end of its pictures (`0x428e51`), unless the target answers
+  0x40. Debris therefore smokes twice (`0x428526`, `0x4288e7`).
 - **Ends of a shot:** at a wall smoke, an effect and a sound (`0x428af4`); when its time
   is up the wall effect, for some (`0x428c5f`); when its pictures are over smoke, for some
   only one time in four (`0x428e51`). Under open sky in rain the smoke is another one
@@ -672,9 +675,7 @@ Sheet 9 is sheet 8 mirrored when loaded (flag 0x10 at `0x4518b8`). More under Ve
 **Check:** seven recordings of a new game, one with random keys pressed, were compared
 from the first tick for 607 to 899 ticks: player, enemies, vehicle, boss, camera,
 random position, balloons and the number of shots all agree. The second random source
-(`0x40f512`, sounds and the guards' turning) agrees up to tick 416, while the house is
-collapsing. After that the port draws a different number of values. The cause is not
-found; it can only change sounds and when a guard shouts.
+(`0x40f512`, sounds and the guards' turning) agrees as well.
 
 ### Vehicles
 - One class, eight definitions (robot, jumper, tank, car, plane, submarine, two gun posts)
@@ -983,11 +984,24 @@ happens when the last billboard of a level falls.
   0x10000 of the world (`0x4267ea`, called near `0x454e05`); only the jingle 0x5c is heard. Three
   recorded deaths confirm it. Where no music plays, the sounds go on.
 
+- A fade runs from 0 to -100 dB whatever the volume (`0x45c70b`), and the sound keeps its copy until then:
+  17 steps at 6 dB, 25 at 4 dB. A loop that finds no free copy (`0x45cc88`) tries again in every tick,
+  and draws a random pitch each time.
+- A leader who changes sides or gives somebody up still makes a step in that tick, because `0x42dbc1`
+  goes on after `0x418e47`.
+- The list of the dead holds 32 (16 on the player's side). Whoever drops out of it falls silent (`0x4254d2`).
+
 **Check:** 21 recordings (400 to 1000 ticks) in which the original's calls of the sound functions were
 logged with volume, pan and pitch. Weather, boarding, hits and weapons agree. The rain in `b0` starts
 again a few ticks apart, because the original's fades run on a timer of their own. Left are small
 differences in volume and pan (a position one step apart), and vehicles and ponds too far away to be
 heard.
+
+**Random numbers for sounds and pictures** (`0x40f512`) were compared draw by draw, with their callers. They
+agree in all recordings but five. In `ma`, `kb` and `kc` it depends on when a fade ends, which follows real
+time: two recordings of the original differ there as well. `x2` contains an announcement of 75 frames that
+the comparison leaves out. In `ld_h` the original draws no rain marks in the first picture after a door
+into another level; the reason is not found.
 
 ## Not yet traced
 - Most class fields
