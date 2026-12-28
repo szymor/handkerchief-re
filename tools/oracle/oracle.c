@@ -20,6 +20,7 @@
 //               and the third changes sides or leaves its vehicle
 //   HDK_BEAT    "tick tick": bosses and their vehicles among the enemies lose all health after those ticks
 //   HDK_WOUND   "tick tick": after the first the player's first follower has half its health, after the second the player
+//   HDK_SHIELD  "tick ticks": the player picks up a shield that lasts so long
 //   HDK_TITLE   if set, records the title screen instead of a new game
 //   HDK_RANDOM  position in the random numbers just before the title screen
 //   HDK_SAVE    "tick n": writes the saved game User/UserNN.HDK after that tick, followers and all
@@ -205,6 +206,9 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     if (player && getenv("HDK_WOUND")) sscanf(getenv("HDK_WOUND"), "%d %d", &wound[0], &wound[1]);
     if (tick == wound[0] && player[2]) ((int**)player[1])[0][0x8c / 4] /= 2;
     if (tick == wound[1]) player[0x8c / 4] /= 2;
+    int item[6] = {0, 0, 10}, shield;
+    if (player && getenv("HDK_SHIELD") && sscanf(getenv("HDK_SHIELD"), "%d %d", &shield, &item[3]) == 2 && shield == tick)
+        ((int(__attribute__((thiscall)) *)(void*, void*))((void**)player[0])[0x54 / 4])(player, item);
     if (player) memcpy(r.actor, player, kActorSize);
     if (tick == 0) {
         const int* rock = *(int**)(world[0x3c / 4] + 0x6c);

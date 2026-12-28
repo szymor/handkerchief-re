@@ -547,7 +547,7 @@ Balloons of one sign and one ghost were compared for 344 ticks: place, time, col
 height agree. The ghost's was one tile wider in the port until it got letters of the right widths.
 
 ### The squad
-Up to five soldiers and ghosts follow the player. They sit in the player's own list of
+Up to five soldiers and ghosts follow the player; volunteers may join until there are 15 (`0x425261`). They sit in the player's own list of
 children, so each function runs for the player and then for each follower (`0x4196af`).
 
 - **Following** (`0x418e47`): everyone keeps a ring of 10 footsteps {x, y, jumped,
@@ -679,6 +679,8 @@ found; it can only change sounds and when a guard shouts.
   It ends the move with result 0x1400049; poison, cold and the shooting counters are
   cleared, and whoever gets in is turned to the left (message 0xf). The next press gets the
   player out one tick later, 4 pixels higher.
+- Boarding ends the shield for good (message 0xf, `0x42ee30`). On foot it counts down in `0x42eb46`
+  with sound 0x53 as a loop.
 - **Followers board one by one:** the vehicle becomes the head of the row. The one right behind
   it gets in when it touches it (`0x419c4f` calls `0x432c96`, sound 0x50) and becomes a child of
   the rider; then it is the next one's turn, in the same tick. Those still outside walk behind,

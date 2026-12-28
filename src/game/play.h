@@ -258,6 +258,7 @@ private:
     void update_bodies(int side);
     void update_squad();
     void update_player(uint32_t input);
+    void drop_shield();
     void update_effects();
     void say(int x, int y, const std::string& text, uint32_t tiles, int ticks, int vx, int vy);
     void draw_balloon(Canvas& canvas, const Effect& e);
@@ -327,7 +328,7 @@ private:
     bool swapped_ = false;  // +0x104
     int place_ = 0;         // of the character being updated in its list; varies the sound of its weapon
     int name_ticks_ = 0;    // +0x12c: shows the weapon's name
-    uint32_t charge_handle_ = 0;
+    uint32_t charge_handle_ = 0, shield_loop_ = 0;
     KeyControl keys_;
     Hud hud_;
     Weapon item_flight_;

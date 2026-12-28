@@ -1949,6 +1949,7 @@ void Play::silence()
 {
     quiet_scene();
     if (charge_handle_) sounds_.stop(std::exchange(charge_handle_, 0));
+    if (shield_loop_) sounds_.stop(std::exchange(shield_loop_, 0));
     quiet(player_);
     for (Actor& a : here_->wrecks) quiet(a);
     for (Soldiers* all : {&here_->enemies, &here_->waiting, &squad_, &sent_})
@@ -2582,6 +2583,12 @@ void Play::charge(const Actor& a)
     if (a.charge) sounds_.set_pitch(charge_handle_, a.charge / 0x1aaaa * 0x155 + 0x1000);
 }
 
+void Play::drop_shield()
+{
+    shield_ = 0;
+    if (shield_loop_) sounds_.stop(std::exchange(shield_loop_, 0));
+}
+
 void Play::update_player(uint32_t input)
 {
     if (dead_ticks_) {
@@ -2604,7 +2611,13 @@ void Play::update_player(uint32_t input)
     charge(player_);
     if (shield_) {  // 0x42ec3d
         player_.hit |= 1;
-        --shield_;
+        const Body& b = player_.body;
+        if (const Heard h = hear(b.x, b.y, 0, 0x1000); !--shield_)
+            drop_shield();
+        else if (!shield_loop_)
+            start_loop(shield_loop_, 0x53, b, 0, 0x1000);
+        else
+            sounds_.place(shield_loop_, h.volume, h.pan, h.pitch);
     }
     const int followers = int(squad_.size());
     if (std::exchange(swapped_, false) || (followers == 1 && !followers_before_))
@@ -2621,6 +2634,7 @@ void Play::update_player(uint32_t input)
     if (boards) {
         player_.drop_charge();
         charge(player_);
+        drop_shield();  // message 0xf (0x42ee30)
         Actor vehicle = take_vehicle(player_);
         rider_.emplace(std::exchange(player_, std::move(vehicle)));
         aboard_ = 0;  // the others follow
