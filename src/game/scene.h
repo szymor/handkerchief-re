@@ -141,6 +141,13 @@ public:
         bool near = false;  // the player stands there
     };
     std::map<const Object*, Sale, LevelOrder>& sales() { return sales_; }  // of all machines in the level
+    // Scenery that hides the inside of a tunnel or house, and shows it while somebody is in there.
+    struct Cover {
+        Rect box;      // of its picture
+        int open = 0;  // +0x50: ticks it stays open once everybody has left
+        bool shut = true;
+    };
+    std::map<const Object*, Cover, LevelOrder>& covers() { return covers_; }
     void take(const Object& item) { taken_.insert(&item); }
     uint32_t item_definition(const Object& item);  // 0 if unknown
     Rock& rock() { return rock_; }
@@ -169,6 +176,7 @@ private:
     void draw_tree(const View& v, const Object& o);
     void draw_children(const View& v, const Object& o);
     Rect picture_rect(uint32_t frame, int x, int y);
+    Rect picture_rect(const Frame& frame, int x, int y);
     void draw_frame(const View& v, const Frame& frame, uint32_t base, int x, int y);
     void draw_pole(const View& v, const Object& o);
     void draw_pond(const View& v, const Object& o);
@@ -200,6 +208,7 @@ private:
     std::set<const Object*, LevelOrder> taken_;
     std::map<const Object*, Sale, LevelOrder> sales_;
     std::map<const Object*, int, LevelOrder> busy_;
+    std::map<const Object*, Cover, LevelOrder> covers_;
     Switches switches_;
     std::vector<std::pair<const Object*, bool>> ground_;  // CEarthRock, and whether it is there
     std::vector<std::pair<const Object*, int>> lifts_;    // CEarthFluct, and where it was put into the grid

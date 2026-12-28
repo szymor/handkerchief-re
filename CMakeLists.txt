@@ -37,7 +37,6 @@ install(TARGETS hdk RUNTIME)
 install(FILES packaging/handkerchief.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/handkerchief.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
-install(FILES licenses/font-OFL.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/handkerchief)
 
 set(CPACK_GENERATOR TGZ)
 set(CPACK_PACKAGE_NAME handkerchief)

@@ -84,7 +84,7 @@ virtual gamepad), and headless. Not checked: real gamepads, real console hardwar
 
 Left for later milestones, on purpose:
 - Continue and Network act as if cancelled until their screens exist.
-- The font is Liberation Sans, not MS Sans Serif, which cannot be shipped.
+- The font is drawn for this project, with the widths of MS Sans Serif, which cannot be shipped.
 
 Run it with `build/hdk GAME_DIR`; `build/hdk --help` lists the options. On a bare
 console the user must be allowed to read `/dev/input` (group `input`).

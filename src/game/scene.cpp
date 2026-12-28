@@ -445,6 +445,7 @@ void Scene::prepare(const Object& o)
     if (o.cls == "CPond") definition(o, kPondDefs);
     if (o.cls == "CExitFlg" && definition(o, kExitDefs)) doors_[&o] = open(o);
     if (o.cls == "CVending" && vending(o)) sales_[&o];
+    if (o.cls == "CCover") covers_[&o].box = picture_rect(o.tiles, o.x, o.y);  // 0x42b439
     if (o.cls == "CTrap")
         if (const uint32_t def = definition(o, kTrapDefs)) {
             traps_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 0x18), o.x, o.y));
@@ -477,11 +478,13 @@ int Scene::switch_value(const std::string& name) const
     return switches_.value(name);
 }
 
-Rect Scene::picture_rect(uint32_t frame, int x, int y)
+Rect Scene::picture_rect(uint32_t frame, int x, int y) { return picture_rect(frame_at(frame), x, y); }
+
+Rect Scene::picture_rect(const Frame& frame, int x, int y)
 {
     Rect all;
     bool first = true;
-    for (const Tile& t : frame_at(frame)) {
+    for (const Tile& t : frame) {
         const Rect16 size = assets_.tile_rect(t.id);
         const Rect r{x + t.dx, y + t.dy, x + t.dx + size.w, y + t.dy + size.h};
         all = first ? r : Rect{std::min(all.left, r.left), std::min(all.top, r.top), std::max(all.right, r.right), std::max(all.bottom, r.bottom)};
@@ -522,8 +525,9 @@ Scene::Look Scene::look(const Object& o)
         const uint32_t def = definition(o, table);
         l.frame = &frame_at(def ? assets_.exe.u32(def + offset) : 0);
     };
-    if (o.cls == "CCover") {  // 0x42b739
-        state(kState1);
+    if (o.cls == "CCover") {  // 0x42b755
+        const auto cover = covers_.find(&o);
+        state(cover == covers_.end() || cover->second.shut ? kState1 : 0x80000000u);
     } else if (o.cls == "CEarthFlug") {  // 0x42baba
         if (o.text.at("switch") != kNoSwitch) state(uint32_t(switch_value(o.text.at("switch")) + 1) << 30);
     } else if (o.cls == "CEarthRock") {

@@ -196,6 +196,7 @@ private:
     void take(const ItemDef& item, int amount);
     void update_items();
     void buy(const Object& machine);
+    void update_covers();
     void update_vending();
     void draw(Canvas& canvas);
     void draw_player(Canvas& canvas);

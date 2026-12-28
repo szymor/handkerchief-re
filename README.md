@@ -66,5 +66,4 @@ They are only read.
 - [docs/porting-plan.md](docs/porting-plan.md): what is done and what is left
 - [docs/findings.md](docs/findings.md): how the original works
 
-No licence has been chosen for this program yet. The built-in letters are from Liberation Sans, under the SIL Open Font License
-(`licenses/font-OFL.txt`).
+No licence has been chosen for this program yet.

@@ -1767,6 +1767,23 @@ void Play::buy(const Object& machine)
     if (!sale.lit) sale.lit = 12;
 }
 
+// Before anybody moves, like all scenery (0x4232e4).
+void Play::update_covers()  // 0x42b755
+{
+    constexpr int kStaysOpen = 25;
+    const auto inside = [&](const Rect& box) {  // 0x424edd: the leader and the row, not the soldiers sent out
+        if (!player_.health || (player_.effects & 2)) return false;
+        if (player_.touches(box)) return true;
+        return !rider_ && std::any_of(squad_.begin(), squad_.end(), [&](const Soldier& s) { return s.actor.touches(box); });
+    };
+    for (auto& [o, cover] : here_->scene.covers()) {
+        if (inside(cover.box))
+            cover.open = kStaysOpen, cover.shut = false;
+        else if (!(cover.shut = !cover.open))
+            --cover.open;
+    }
+}
+
 void Play::update_vending()  // 0x44a119
 {
     const Exe& exe = assets_.exe;
@@ -2455,6 +2472,7 @@ void Play::tick(uint32_t input)  // 0x424c01
     if (banner_.ticks) --banner_.ticks;
     count(Progress::Ticks);
     here_->scene.update();
+    update_covers();
     spawn();  // before anything that could throw a switch
     rain_front_.update(here_->scene.conditions(), machine_);
     rain_back_.update(here_->scene.conditions(), machine_);

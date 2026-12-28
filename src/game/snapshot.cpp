@@ -7,7 +7,7 @@
 namespace hdk {
 
 namespace {
-constexpr uint32_t kVersion = 1, kEnd = 0x21444e45;
+constexpr uint32_t kVersion = 2, kEnd = 0x21444e45;
 constexpr uint32_t kNoLink = ~0u;
 }  // namespace
 
@@ -18,6 +18,7 @@ public:
     explicit SaveArchive(Play& play) : play_(play) {}
     Play& play_;
     std::vector<const Object*> objects;  // of the level that is being saved or loaded
+    uint32_t version = kVersion;         // 1 has no covers
 };
 
 class SaveWriter : public SaveArchive {
@@ -369,6 +370,7 @@ void Snapshot::scene(A& a, Scene& s)
     by_object(a, s.sales_, [&](Scene::Sale& v) { all(a, v.lit, v.sold, v.shown, v.near); });
     by_object(a, s.doors_, [&](bool& v) { one(a, v); });
     by_object(a, s.busy_, [&](int& v) { one(a, v); });
+    if (a.version > 1) same_size(a, s.covers_, [&](auto& c) { all(a, c.second.open, c.second.shut); });
     same_size(a, s.ground_, [&](auto& g) { one(a, g.second); });
     same_size(a, s.lifts_, [&](auto& l) { one(a, l.second); });
     same_size(a, s.pools_, [&](Scene::Pool& p) { all(a, p.depth, p.depth_before, p.moving); });
@@ -556,7 +558,8 @@ Bytes Snapshot::save(Play& p)
 std::unique_ptr<Play> Snapshot::load(const Bytes& data, Assets& assets, Machine& machine, SoundQueue& sounds)
 {
     Reader in(data.data(), data.size());
-    if (in.u32() != kVersion) throw FormatError("saved by another version of the program");
+    const uint32_t version = in.u32();
+    if (version < 1 || version > kVersion) throw FormatError("saved by another version of the program");
     std::string here;
     for (uint32_t n = in.u32(); n; --n) here += char(in.u8());
     if (here.empty() || std::any_of(here.begin(), here.end(), [](char c) { return c != '_' && !std::isalnum(static_cast<unsigned char>(c)); }))
@@ -565,6 +568,7 @@ std::unique_ptr<Play> Snapshot::load(const Bytes& data, Assets& assets, Machine&
     auto p = std::make_unique<Play>(assets, machine, sounds, here);
     p->trade_.reset();
     SaveReader a(*p, in);
+    a.version = version;
     whole(a, *p);
     if (in.left()) throw FormatError("damaged saved game");
     assets.load_sky(p->here_->scene.sky_);

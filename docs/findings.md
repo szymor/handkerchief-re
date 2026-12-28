@@ -253,6 +253,10 @@ Order (`0x424af8`, `0x42309e`): sky, `VISTA`, `STAGE`, `GIMK`, `EXIT`,
   wind 2. It runs **twice** per frame: in the world update (`0x424c01`) and again
   while drawing (`0x447929`), so wind 1 gives one pixel per frame.
 - Tile animation channel 1 runs with any wind, 2 and 3 only with `windLR` 1 or 2.
+- **Covers** (`CCover`, 115 in 45 levels) hide the inside of tunnels and houses. Before anybody
+  moves, each looks whether its picture touches the leader or, on foot, a follower (`0x42b755`,
+  `0x424edd`; soldiers sent out do not count). Then state 2 shows, which has no tiles, and
+  stays for 25 ticks after the last one has left. A screenshot of the original in `a0_a` agrees.
 - Water is drawn in 40x40 cells, with its height in steps of 4 (`0x42cb76`).
 
 **Check on `a0`:** 32 lossless frames of the original, one per second, compared
@@ -336,6 +340,9 @@ Outer loop `0x451399`: logos, title, then the game, and round again.
   Space, Shift, Ctrl, Z, X and C all confirm (`0x411690`).
 - The copyright text is string resource 4, drawn by Windows in MS Sans Serif,
   palette colour 0xd3 with a one-pixel 0x8f edge (`0x410b49`).
+- All such text (`0x410900`) asks for a cell height of 12 or 14, for which Windows has the bitmap
+  font of 13 lines. The port has its own letters (`tools/font.txt`) with the same widths, taken
+  from Wine's font of that name; only the test text "INVINCIBLE" is larger.
 
 **Check:** 47 frames into the title (tick 53 of the test input), sky, logo,
 scenery, ground and menu are pixel-identical to the original's captured title
@@ -537,7 +544,7 @@ while the level's `weather` switch is on. Two recordings with that switch forced
   every 16 frames.
 
 Balloons of one sign and one ghost were compared for 344 ticks: place, time, colour and
-height agree. The ghost's is one tile wider in the port, because the font differs.
+height agree. The ghost's was one tile wider in the port until it got letters of the right widths.
 
 ### The squad
 Up to five soldiers and ghosts follow the player. They sit in the player's own list of
@@ -651,8 +658,7 @@ without a script) and `D0` (kind 4, `0x44e121`, `0x44e1ec`).
 **Check:** `b0`, `C0` and `D0` were recorded from their first tick for 1,500 ticks without a key,
 and for 1,700 with random keys after the scene and the bosses beaten. Player, enemies,
 followers, shots and level random position agree. The camera differs only while it shakes, since
-the recorder reads it before the shaking is added. Left are the width of balloons (the font) and
-the other random position.
+the recorder reads it before the shaking is added. Left is the other random position.
 
 **Vehicles:** the rider is kept at +0x114 and not drawn. Getting out (`0x43343a`) puts it
 at the vehicle's place and the vehicle into its own list; getting in (action 0x2000000,
@@ -683,8 +689,7 @@ found; it can only change sounds and when a guard shouts.
 - A marker's follower count 0 means "as usual in this world" (table `0x489928`).
 
 **Check:** six recordings of the title's squad (299 to 899 ticks) and two of a player's ride (car
-and robot, 299 ticks each) agree, except for the width of a speech balloon (our font is
-wider). A jumper's ride agrees as well. Not recorded: plane, submarine and gun posts used
+and robot, 299 ticks each) agree. A jumper's ride agrees as well. Not recorded: plane, submarine and gun posts used
 by the player, vehicles in rain, and a crew inside the player's vehicle. The original
 itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 
