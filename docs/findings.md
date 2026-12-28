@@ -563,6 +563,10 @@ children, so each function runs for the player and then for each follower (`0x41
   land, in water, on a ladder), +0xe4 and +0xe8 the write and read position. When the
   one ahead stops, the row closes up to definition +0x20 steps (+0xec, +0xf0). A new
   character starts as if it had stood still for a while (`0x417f6c`).
+  On a floor that can be dropped through, a follower only drops if the step is at least twice as far
+  below as it is away. Otherwise it just follows the ground, also when the step is higher. Other floor under the same feet makes
+  no difference (`0x41a3b2`), unlike for the leader. **Check:** `E0`, where a slope meets such a floor: 16,608
+  follower ticks, no difference.
 - **Joining:** touching a waiting soldier (`0x4251a2`) or a ghost. The first `Master0`
   item sets the switch `nurse` to 2: ghosts appear, and a rock (`CEarthRock`, `0x42c015`)
   vanishes. A ghost stays for 749 ticks (`0x4394bd`).

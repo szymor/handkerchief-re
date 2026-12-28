@@ -791,7 +791,6 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
         if (next == Move::Stand) {
             const bool crouch = (copy & 4) && (effects & 0x80) && (def_.traits & kCrouches);
             const bool there = body.x == to.x && body.y == to.y;
-            const bool may_drop = floor == kThinDrop && (flags & kCanDrop);
             dy = 0;
             if (!water || !(flags & kCanSwim)) {
                 next = state;
@@ -805,7 +804,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
                     next = to.jumped && !(r & kNoControl) ? Move::Jump : Move::Walk;
                     if (rise < -speed)
                         dy = -speed;
-                    else if (may_drop)
+                    else if ((floor & kThinDrop) && (flags & kCanDrop))  // even if it also stands on something else (0x41a3b2)
                         dy = rise < std::abs(to.x - body.x) * 0x20000 ? 0 : std::min(rise, speed);
                     else
                         dy = std::min(rise, 0);
@@ -838,7 +837,7 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
                         }
                     } else if (!rise) {
                         if (!floor) dy = -speed;
-                    } else if (may_drop && speed < rise) {
+                    } else if (floor == kThinDrop && (flags & kCanDrop) && speed < rise) {
                         dy = speed;
                     }
                 }
