@@ -955,8 +955,11 @@ happens when the last billboard of a level falls.
 - The weapon's picture comes from the first follower (message 0x12): a nurse with something
   left shows HEALING (6), though the player keeps the pistol. A strong one adds the red tile
   0x178 behind it (`0x435c94`).
-- The screen on the right (`0x4357f9`) shows the world's emblem from `0x489bd0`, or
-  noise when hit or changed; below it the money, seven digits.
+- The screen on the right (`0x4357f9`) shows the world's emblem from `0x489bd0` while billboards
+  stand, and in the last part of a world until it is won. Then it shows the butterfly 0x8104, its default
+  (set at `0x4544c1`; seen in the running original). A level that never had billboards shows 0x8103, a
+  "PARKING" sign. Every change starts with 12 ticks of noise, which also comes when the player is hit or
+  changed. Below is the money, seven digits.
 
 ### Sound
 - 105 sounds are listed at `0x4a5ba8` as {number, copies, name, flags}. `copies`

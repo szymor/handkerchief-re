@@ -15,7 +15,7 @@ constexpr uint32_t kDigits = 0xb8;
 constexpr uint32_t kAbove[10] = {0x8105, 0x8106, 0x8107, 0x8108, 0x8105, 0x8106, 0x8107, 0x8108, 0x8109, 0x8104};
 constexpr uint32_t kMiddle[10] = {0x8113, 0x8114, 0x8115, 0x8116, 0x8113, 0x8114, 0x8115, 0x8116, 0x8117, 0x8111};
 constexpr uint32_t kBelow[10] = {0x810b, 0x810c, 0x810d, 0x810e, 0x810b, 0x810c, 0x810d, 0x810e, 0x810f, 0x8001};
-constexpr uint32_t kNothingHere = 0x8103;
+constexpr uint32_t kNothingHere = 0x8103, kButterfly = 0x8104;  // a "parking" sign, the player's own emblem
 constexpr uint32_t kNightText = 0x8110;
 
 void box(Canvas& canvas, int left, int top, int right, int bottom, int color)
@@ -150,7 +150,7 @@ void Hud::draw_screen(Canvas& canvas, const Machine& machine, int money, int wor
 {
     const uint32_t frame = machine.frame;
     const int x = 0x212, y = kPanelTop + 8;
-    uint32_t back = frame & 1 ? 0 : 0x173, emblem = goal == Goal::None ? kNothingHere : goal == Goal::Done ? 0 : kAbove[world];
+    uint32_t back = frame & 1 ? 0 : 0x173, emblem = goal == Goal::None ? kNothingHere : goal == Goal::Done ? kButterfly : kAbove[world];
     const int inset = goal == Goal::None ? 16 : 8;
     if (!off && std::exchange(emblem_, emblem) != emblem) noise_ticks_ = 12;
     if (off) {
@@ -188,7 +188,7 @@ Hud::Banner Hud::announcement(int world, int part)  // 0x45525d
     return {kAbove[world], part == 2 ? kNightText : kMiddle[world], kBelow[world], part != 0, 50, 0};
 }
 
-Hud::Banner Hud::cleared() { return {0x8104, 0x8112, 0x810a, false, 75, 0}; }
+Hud::Banner Hud::cleared() { return {kButterfly, 0x8112, 0x810a, false, 75, 0}; }
 Hud::Banner Hud::beaten(int world) { return {0, 0x8111, kBelow[world], true, 125, -48}; }  // 0x4554e2
 
 void Hud::draw_banner(Canvas& canvas, const Machine& machine, const Banner& b) const  // 0x435ef4
