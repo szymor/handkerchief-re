@@ -777,9 +777,14 @@ captured picture.
 ### Volunteers
 - Nurse (`CZSuprier`), hen (`CZChicken`) and key man (`CKeyMan0`) have no weapon and join when
   they touch the player (`0x42e548`). Touching his followers is not enough (`0x424e7e`).
-- The first in the row being a nurse, she heals one of the others at a time by 0x10000 a tick
-  (`0x43168a`) and spends a quarter of that. Glucose fills her stock first. Her row on the
-  panel shows the stock as a second bar.
+- The first in the row being a nurse, he heals one of the others at a time by 0x10000 a tick
+  (`0x43168a`) and spends a quarter of that: the player first, then those behind him, never
+  himself (the search goes on with the second in the row, `0x431713`). Glucose fills his stock
+  first. His row on the panel shows the stock as a second bar.
+- When nobody needs him any more, message flag 0x400 ends his healing pose and clears status
+  0x1000 (`0x41ba5a`), so the pose and its sound start anew the next time.
+  **Check:** a recording of 339 ticks in which first the nurse and later the player lose half of
+  their health agrees in every tick.
 - A key man speaks when he joins, and again whenever he becomes the first in the row. As long
   as he waits he never turns into an enemy again (trait 0x100000).
 

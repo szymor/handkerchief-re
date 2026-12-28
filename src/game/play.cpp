@@ -1266,7 +1266,7 @@ void Play::supply(Soldier& s, bool first)
     if (first && !rider_ && s.ammo && (a.result & 0x20002003) == 3) {  // a vehicle and those behind it get nothing
         const auto ill = [](const Actor& o) { return o.max_health - o.health > 0x10000; };
         if (ill(player_)) who = &player_;
-        for (auto o = squad_.begin(); !who && o != squad_.end(); ++o)
+        for (auto o = std::next(squad_.begin()); !who && o != squad_.end(); ++o)  // never himself (0x431713)
             if (ill(o->actor)) who = &o->actor, id = o->id;
     }
     if (!who) {

@@ -130,6 +130,7 @@ public:
     uint32_t advance(const Motions& m, uint32_t shown);           // 0x4158b6
     uint32_t hold(const Motions& m, uint32_t shown);              // 0x415826
     void after_end(const Motions& m);                             // 0x4157b6, -1
+    void restart(const Motions& m) { index = 0, load(m); }        // 0x4157b6, 0
 
 private:
     void load(const Motions& m);

@@ -1366,11 +1366,12 @@ bool Actor::move(const Rock& start, const Decide& decide, const Use& use, const 
         return !moved;
     }
     if ((hit & 0x1c00) && pose == kStanding) {  // rejoices: the second part of the sequence
-        status |= 0x1000;
+        const bool ends = hit & 0x400;  // back to the usual one
+        status = ends ? status & ~0x1000u : status | 0x1000;
         anim.slope = slope;
         anim.pose = kStanding;
         anim.select(motions_, right, false);
-        if (anim.sequence) anim.after_end(motions_);
+        if (anim.sequence) ends ? anim.restart(motions_) : anim.after_end(motions_);
     } else if (status & kTurnInProgress) {
         anim.turn(motions_, right, turn_starts, slope);
     } else {
