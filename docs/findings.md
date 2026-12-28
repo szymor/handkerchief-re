@@ -889,7 +889,8 @@ flash.
   announced for 75 ticks with a jingle (`0x45525d`). Part 1 has music 0x65; boss music is 0x62.
 - Entering a new world shows the Trade In first (`0x4570b6`): the results of the whole game so far
   under the emblem of the world that is **left**, and the followers, who are sold one by one. That
-  money does not count as earned. Afterwards the save menu opens.
+  money does not count as earned. Closing it stops its music at once (`0x4571f1`); then the save
+  menu opens, and the announcement has only its jingle.
 - Statistics are thirteen counters, among them ticks, saves, shots and hits.
 - In worlds A to D and in J the player loses Master again on arrival, unless switch `nurse` is set.
   Field +0x134 of the player is 1 **without** it.

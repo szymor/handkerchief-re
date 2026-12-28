@@ -585,7 +585,8 @@ std::unique_ptr<Play> Snapshot::load(const Bytes& data, Assets& assets, Machine&
     assets.load_sky(p->here_->scene.sky_);
     sounds.stop_all();
     p->music_handle_ = 0;
-    if (music) p->play_music(p->music_id_);
+    if (music && !p->pause_)  // older saves still had the Trade In's while a world was announced
+        p->play_music(p->music_id_);
     return p;
 }
 

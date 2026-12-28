@@ -386,6 +386,7 @@ void Play::step_trade(Canvas& canvas, bool button)  // 0x454f59
     arm();
     money_ += trade_->total();
     trade_.reset();
+    play_music(-1);  // 0x4571f1
     wants_to_save_ = true;
 }
 
