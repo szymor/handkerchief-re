@@ -12,7 +12,7 @@ namespace hdk {
 namespace {
 
 constexpr char kMagic[] = "HDKSAVE1";
-constexpr size_t kMagicSize = 8;
+constexpr size_t kMagicSize = 8, kLongestLabel = 33;
 
 uint64_t checksum(const uint8_t* data, size_t size)  // FNV-1a
 {
@@ -27,7 +27,7 @@ void add(Bytes& to, uint64_t v, int bytes)
 }
 
 struct File {
-    std::string name;
+    std::string label;
     size_t start = 0, size = 0;
     uint64_t sum = 0;
 };
@@ -46,14 +46,28 @@ File header(const Bytes& data)
         if (r.u8() != uint8_t(kMagic[i])) throw FormatError("not a saved game");
     File f;
     const uint32_t length = r.u32();
-    if (length > SaveStore::kLongestName) throw FormatError("damaged saved game");
-    for (uint32_t i = 0; i < length; ++i) f.name += char(r.u8());
-    f.name = printable(f.name);
+    if (length > kLongestLabel) throw FormatError("damaged saved game");
+    for (uint32_t i = 0; i < length; ++i) f.label += char(r.u8());
+    f.label = printable(f.label);
+    // Older files have the original's names: Data 1 [12/24/2026 Thu 10:05:33].
+    if (const size_t from = f.label.find(" ["); f.label.starts_with("Data ") && from != std::string::npos && f.label.back() == ']')
+        f.label = f.label.substr(from + 2, f.label.size() - from - 3);
     f.size = r.u32();
     f.sum = r.u32();
     f.sum |= uint64_t(r.u32()) << 32;
     f.start = r.pos();
     return f;
+}
+
+std::string present_time()  // as the original writes it
+{
+    static constexpr const char* kDays[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const std::time_t now = std::time(nullptr);
+    std::tm t{};
+    if (const std::tm* local = std::localtime(&now)) t = *local;
+    char text[80];
+    std::snprintf(text, sizeof text, "%d/%d/%d %s %d:%.2d:%.2d", t.tm_mon + 1, t.tm_mday, t.tm_year + 1900, kDays[t.tm_wday % 7], t.tm_hour, t.tm_min, t.tm_sec);
+    return text;
 }
 
 }  // namespace
@@ -65,9 +79,9 @@ SaveStore::SaveStore(std::filesystem::path dir) : dir_(std::move(dir))
         std::error_code none;
         if (!std::filesystem::exists(file(i), none)) continue;
         try {
-            names_[size_t(i)] = header(read_file(file(i))).name;
+            labels_[size_t(i)] = header(read_file(file(i))).label;
         } catch (const std::exception&) {
-            names_[size_t(i)] = "(damaged)";
+            labels_[size_t(i)] = "(damaged)";
         }
     }
 }
@@ -83,9 +97,9 @@ Bytes SaveStore::read(int slot) const
     return Bytes(data.begin() + long(f.start), data.end());
 }
 
-void SaveStore::write(int slot, const std::string& name, const Bytes& game)
+void SaveStore::write(int slot, const Bytes& game)
 {
-    const std::string label = name.substr(0, kLongestName);
+    const std::string label = present_time();
     if (dir_.empty()) {
         memory_[size_t(slot)] = game;
     } else {
@@ -110,7 +124,7 @@ void SaveStore::write(int slot, const std::string& name, const Bytes& game)
         std::filesystem::rename(fresh, file(slot), failed);
         if (failed) throw FormatError("cannot write " + file(slot).string());
     }
-    names_[size_t(slot)] = label;
+    labels_[size_t(slot)] = label;
 }
 
 void SaveStore::remove(int slot)
@@ -120,20 +134,8 @@ void SaveStore::remove(int slot)
         std::filesystem::remove(file(slot), failed);
         if (failed) throw FormatError("cannot delete " + file(slot).string());
     }
-    names_[size_t(slot)].reset();
+    labels_[size_t(slot)].reset();
     memory_[size_t(slot)].clear();
-}
-
-std::string SaveStore::new_name(int slot)
-{
-    static constexpr const char* kDays[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    const std::time_t now = std::time(nullptr);
-    std::tm t{};
-    if (const std::tm* local = std::localtime(&now)) t = *local;
-    char text[80];
-    std::snprintf(text, sizeof text, "Data %d [%d/%d/%d %s %d:%.2d:%.2d]", slot + 1, t.tm_mon + 1, t.tm_mday, t.tm_year + 1900, kDays[t.tm_wday % 7], t.tm_hour,
-                  t.tm_min, t.tm_sec);
-    return text;
 }
 
 Question::Answer Question::step(const MenuInput& input, SoundQueue& sounds)
@@ -161,46 +163,18 @@ void Question::draw(Canvas& canvas, const Assets& assets) const
     win.button("No", middle + 54, y, 90, !yes_);
 }
 
-// Up and down change the letter, left and right go to another one. True once the name is ready.
-bool SaveMenu::edit(const MenuInput& input)
-{
-    if (input.side > 0 && cursor_ < name_.size() && cursor_ + 1 < SaveStore::kLongestName) ++cursor_;
-    if (input.side < 0 && cursor_) --cursor_;
-    if (input.move) {
-        if (cursor_ == name_.size()) name_ += input.move < 0 ? '@' : 'B';
-        char& c = name_[cursor_];
-        c = char(c - input.move);
-        c = c > '~' ? ' ' : c < ' ' ? '~' : c;
-    }
-    if (!input.confirm) return false;
-    while (!name_.empty() && name_.back() == ' ') name_.pop_back();
-    return true;
-}
-
-// In an empty place there is nothing to load, rename or delete.
-bool SaveMenu::allowed(const SaveStore& store, Action a) const { return a == Cancel || store.name(slot_) || (saves_ && a == Go); }
+// In an empty place there is nothing to load or delete.
+bool SaveMenu::allowed(const SaveStore& store, Action a) const { return a == Cancel || store.label(slot_) || (saves_ && a == Go); }
 
 SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQueue& sounds)
 {
-    ++ticks_;
     if (question_) {
         const Question::Answer a = question_->step(input, sounds);
         if (a == Question::Open) return Open;
         question_.reset();
-        if (a == Question::Yes) store.remove(slot_);
-        return Open;
-    }
-    if (editing_) {
-        if (input.cancel) {
-            editing_ = false;
-            return Open;
-        }
-        if (input.move || input.side) sounds.play(sound::kMenuMove);
-        if (!edit(input)) return Open;
-        sounds.play(sound::kMenuSelect);
-        editing_ = false;
+        if (a != Question::Yes) return Open;
         if (action_ == Go) return Chosen;
-        store.rename(slot_, name_);
+        store.remove(slot_);
         return Open;
     }
     if (input.cancel) return Cancelled;
@@ -213,21 +187,16 @@ SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQ
         sounds.play(sound::kMenuMove);
     }
     if (!input.confirm) return Open;
-    const auto& old = store.name(slot_);
     if (!allowed(store, Action(action_))) return Open;
     sounds.play(sound::kMenuSelect);
     switch (action_) {
     case Go:
-        if (!saves_) return Chosen;
-        name_ = SaveStore::new_name(slot_);
-        break;
-    case Rename: name_ = *old; break;
+        if (!saves_ || !store.label(slot_)) return Chosen;
+        question_.emplace("Replace this saved game?", true);
+        return Open;
     case Delete: question_.emplace(sure_, true, false); return Open;
     default: return Cancelled;
     }
-    editing_ = true;
-    cursor_ = 0;
-    return Open;
 }
 
 void SaveMenu::draw(Canvas& canvas, const Assets& assets, const SaveStore& store) const
@@ -239,28 +208,23 @@ void SaveMenu::draw(Canvas& canvas, const Assets& assets, const SaveStore& store
     const Canvas::Area before = canvas.area();
     for (int i = 0; i < SaveStore::kSlots; ++i) {
         const int x = left + kNumber + 14, y = top + 3 + i * kLine, letters = y + (kLine - tile_text_height(assets, kLargeFont)) / 2;
-        const bool here = i == slot_, used = bool(store.name(i));
+        const bool here = i == slot_;
+        const auto& label = store.label(i);
         if (here) win.picked(left + 2, y, width - 4, kLine);
         win.text(std::to_string(i + 1), left + kNumber, letters, Align::Right, !here);
-        if (!used && !(here && editing_)) {
+        if (!label) {
             win.text("empty", x, letters, Align::Left, !here);
             continue;
         }
         canvas.set_area({x, before.top, left + width - 4, before.bottom});
-        const std::string text = here && editing_ ? name_ : *store.name(i);
-        win.text(text, x, letters);
-        if (here && editing_ && (ticks_ & 8)) {
-            const int at = x + tile_text_width(assets, text.substr(0, cursor_), kLargeFont);
-            const int w = cursor_ < text.size() ? assets.tile_rect(kLargeFont + uint8_t(text[cursor_])).w : 10;
-            canvas.fill(at, y + kLine - 3, w, 2, 0xd6);
-        }
+        win.text(*label, x, letters);
         canvas.set_area(before);
     }
-    const char* const actions[kActions] = {saves_ ? "Save" : "Load", "Rename", "Delete", "Cancel"};
+    const char* const actions[kActions] = {saves_ ? "Save" : "Load", "Delete", "Cancel"};
     const int step = width / kActions, buttons = top + kList + 8;
     for (int i = 0; i < kActions; ++i)
-        win.button(actions[i], left + step / 2 + i * step, buttons, step - 6, i == action_ && !editing_, !allowed(store, Action(i)));
-    win.hint(editing_ ? "Up/Down: letter   Left/Right: move" : note_.empty() ? "Up/Down: place   Left/Right: action" : note_, buttons + Window::kButtonHeight + 8);
+        win.button(actions[i], left + step / 2 + i * step, buttons, step - 6, i == action_, !allowed(store, Action(i)));
+    win.hint(note_.empty() ? "Up/Down: place   Left/Right: action" : note_, buttons + Window::kButtonHeight + 8);
     if (question_) question_->draw(canvas, assets);
 }
 

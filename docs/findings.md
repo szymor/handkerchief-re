@@ -923,7 +923,8 @@ flash.
   counted as a loss. A save box, or the end of a Trade In, saves with them.
 - F4 asks whether to stop the game (0x76).
 - The port has the same rules with its own windows, which need only a direction pad and two
-  buttons. The world stands still meanwhile.
+  buttons. The world stands still meanwhile. On purpose, saved games cannot be renamed: the list
+  shows when each was saved. Saving over one asks first.
 - The port's files (`save1.sav` to `save10.sav` in `~/.local/share/handkerchief`) are not the
   original's format. They hold a version, a checksum and the whole running game
   (`src/game/snapshot.cpp`), but nothing from the original's files.

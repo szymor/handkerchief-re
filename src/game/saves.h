@@ -13,22 +13,19 @@ namespace hdk {
 class SaveStore {
 public:
     static constexpr int kSlots = 10;
-    static constexpr size_t kLongestName = 33;
 
     // An empty path: keeps them in memory.
     explicit SaveStore(std::filesystem::path dir);
-    // Nothing if the place is empty. A damaged file has a name too, but read() throws.
-    const std::optional<std::string>& name(int slot) const { return names_[size_t(slot)]; }
+    // When it was saved. Nothing if the place is empty. A damaged file has a label too, but read() throws.
+    const std::optional<std::string>& label(int slot) const { return labels_[size_t(slot)]; }
     Bytes read(int slot) const;  // these throw FormatError
-    void write(int slot, const std::string& name, const Bytes& game);
-    void rename(int slot, const std::string& name) { write(slot, name, read(slot)); }
+    void write(int slot, const Bytes& game);
     void remove(int slot);
-    static std::string new_name(int slot);  // with the present date and time
 
 private:
     std::filesystem::path file(int slot) const;
     std::filesystem::path dir_;
-    std::array<std::optional<std::string>, kSlots> names_;
+    std::array<std::optional<std::string>, kSlots> labels_;
     std::array<Bytes, kSlots> memory_;
 };
 
@@ -48,24 +45,19 @@ private:
 class SaveMenu {
 public:
     enum Result { Open, Cancelled, Chosen };
-    // `sure`: asked before one is deleted.
+    // `sure`: asked before one is deleted. Another question comes before one is replaced.
     SaveMenu(bool saves, int slot, std::string note, std::string sure) : saves_(saves), slot_(slot), note_(std::move(note)), sure_(std::move(sure)) {}
     Result step(const MenuInput& input, SaveStore& store, SoundQueue& sounds);
     void draw(Canvas& canvas, const Assets& assets, const SaveStore& store) const;
     int slot() const { return slot_; }
-    const std::string& name() const { return name_; }  // that the player gave to a new saved game
 
 private:
-    enum Action { Go, Rename, Delete, Cancel, kActions };
-    bool edit(const MenuInput& input);
+    enum Action { Go, Delete, Cancel, kActions };
     bool allowed(const SaveStore& store, Action a) const;
     bool saves_;
     int slot_, action_ = Go;
-    std::string note_, sure_, name_;
-    bool editing_ = false;
-    size_t cursor_ = 0;
+    std::string note_, sure_;
     std::optional<Question> question_;
-    unsigned ticks_ = 0;  // time stands still in the game meanwhile
 };
 
 }  // namespace hdk

@@ -130,7 +130,7 @@ void Game::save_game()
     const Bytes before = Snapshot::save(*play_);
     play_->count_save(leaves_followers_);
     try {
-        store_.write(slot_, menu_->name(), Snapshot::save(*play_));
+        store_.write(slot_, Snapshot::save(*play_));
     } catch (...) {
         play_ = Snapshot::load(before, assets_, machine_, sounds_);
         throw;
