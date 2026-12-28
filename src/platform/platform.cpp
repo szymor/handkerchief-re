@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
@@ -275,9 +276,13 @@ void Platform::apply_scaling()
     SDL_SetRenderLogicalPresentation(renderer_, Canvas::kWidth, Canvas::kHeight,
                                      whole ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE : SDL_LOGICAL_PRESENTATION_LETTERBOX);
     const bool smaller = w < Canvas::kWidth || h < Canvas::kHeight;
-    SDL_SetTextureScaleMode(texture_, whole     ? SDL_SCALEMODE_NEAREST
-                                      : smaller ? SDL_SCALEMODE_LINEAR
-                                                : SDL_SCALEMODE_PIXELART);
+    if (whole) {
+        SDL_SetTextureScaleMode(texture_, SDL_SCALEMODE_NEAREST);
+        return;
+    }
+    // SDL_SCALEMODE_PIXELART came with SDL 3.4. A package built with 3.2 has no name for it, but may run with a newer one.
+    if (smaller || SDL_GetVersion() < SDL_VERSIONNUM(3, 4, 0) || !SDL_SetTextureScaleMode(texture_, std::bit_cast<SDL_ScaleMode>(2)))
+        SDL_SetTextureScaleMode(texture_, SDL_SCALEMODE_LINEAR);
 }
 
 void Platform::show(const Canvas& canvas, const std::array<Color, 256>& palette)
