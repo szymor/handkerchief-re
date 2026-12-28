@@ -1691,7 +1691,7 @@ const Rock* Play::use()
 {
     Scene& scene = here_->scene;
     pick_up();
-    const Object* o = scene.usable(player_.body.rect(), player_.intent & 0x10, player_.right);
+    const Object* o = scene.usable(player_.body.rect(), player_.intent & 0x10, player_.right, player_.def().traits & kVehicle);
     stand_at(o && o->cls == "CMapKey" ? o : nullptr);
     if (!o) {
         if (player_.intent & 0x10) swap();

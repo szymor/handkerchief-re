@@ -302,11 +302,12 @@ bool Scene::continue_from(const Scene& from)
     return chosen;
 }
 
-const Object* Scene::usable(const Rect& who, bool switched, bool right)
+const Object* Scene::usable(const Rect& who, bool switched, bool right, bool driving)
 {
     const auto fits = [&](const Object& o) {
         const uint32_t flags = uint32_t(o.num.count("gimk") ? o.num.at("gimk") : 0);
         if (flags & 0x280000) return false;                     // off, or only for enemies
+        if (driving && !(flags & 0x800000)) return false;       // most exits, but no machine, sign, switch or item
         if ((flags & 0x10000) && !switched) return false;       // a door
         if ((flags & 0x60000) && right == bool(flags & 0x20000)) return false;
         const std::optional<Sign> s = o.cls == "CMapKey" ? sign(o) : std::nullopt;

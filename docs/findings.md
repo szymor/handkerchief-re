@@ -825,6 +825,10 @@ last billboard of a level.
   used (`0x4250dc`, `0x42a226`): the `GIMK` tree first, then `EXIT`. Flag 0x10000 needs
   the switch key (a door), 0x100000 is not for enemies, 0x200000 only for enemies,
   0x20000 and 0x40000 need a direction.
+- Whoever drives a vehicle can only use what has flag 0x800000: 289 of the 387 exits, but no
+  item, switch, machine or sign (the last two have no flags at all). So the key that gets the
+  player out next to a machine buys nothing. **Check:** five recordings: a machine (twice), a
+  switch and a marked exit in `a1`, an unmarked exit in `b1_a`.
 - `CExitFlg` is an exit that is there only while its condition holds (`0x42ad1e`): most lead on
   after a boss (`clear`) or the last billboard (`skey`). One with a picture makes sound 0x32
   when it opens or closes (`0x42ace6`).

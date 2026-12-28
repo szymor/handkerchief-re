@@ -114,8 +114,8 @@ public:
     void block(const Trap& t, bool there);  // 0x449bbb: a solid one in the grid
     void block(const Carrier& c, bool there);  // 0x44c1d3
     // The first exit, sign or placed item there that a player may use (0x42a226).
-    // `switched`: the player pressed the switch key.
-    const Object* usable(const Rect& who, bool switched, bool right);
+    // `switched`: the player pressed the switch key. `driving`: is inside a vehicle.
+    const Object* usable(const Rect& who, bool switched, bool right, bool driving);
     // Something with a word above it that can be read or used: CMapKey.
     struct Sign {
         enum Kind { KeyHole = 0, SaveBox = 1, Lamp = 3, MoneyBox = 4, Board = 5 };
