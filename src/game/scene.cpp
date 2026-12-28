@@ -475,15 +475,19 @@ uint32_t Scene::definition(const Object& o, uint32_t table)
 
 void Scene::prepare(const Object& o)
 {
+    const auto acting = [&] { return int(sales_.size() + traps_.size() + carriers_.size()); };
     look(o);
     if (o.cls == "CPond") definition(o, kPondDefs);
     if (o.cls == "CExitFlg" && definition(o, kExitDefs)) doors_[&o] = open(o);
-    if (o.cls == "CVending" && vending(o)) sales_[&o];
+    if (o.cls == "CVending" && vending(o)) {
+        Sale& s = sales_[&o];
+        s.order = acting();
+    }
     if (o.cls == "CCover") covers_[&o].box = picture_rect(o.tiles, o.x, o.y);  // 0x42b439
     if (o.cls == "CTrap")
         if (const uint32_t def = definition(o, kTrapDefs)) {
             traps_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 0x18), o.x, o.y));
-            traps_.back().order = int(traps_.size() + carriers_.size());
+            traps_.back().order = acting();
         }
     if (o.cls == "CZeppelin")
         if (const uint32_t def = definition(o, kZeppelinDefs)) {  // 0x44c0c0
@@ -495,7 +499,7 @@ void Scene::prepare(const Object& o)
                 box = {o.x + f[0].dx, o.y + f[0].dy, o.x + f[0].dx + size.w, o.y + f[0].dy + size.h};
             }
             carriers_.emplace_back(assets_.exe, def, o, box);
-            carriers_.back().order = int(traps_.size() + carriers_.size());
+            carriers_.back().order = acting();
         }
     if (o.cls == "CBillboard")
         if (const uint32_t def = definition(o, kBillboardDefs)) billboards_.emplace_back(assets_.exe, def, o, picture_rect(assets_.exe.u32(def + 4), o.x, o.y));

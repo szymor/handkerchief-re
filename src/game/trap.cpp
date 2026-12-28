@@ -66,19 +66,27 @@ uint32_t Trap::state(bool odd_frame) const
     return as_ruin(odd_frame) ? 0xc0000000 : health && struck ? 0x80000000 : 0x40000000;
 }
 
-// Traps and carriers act in the order in which they stand in the level.
+// Traps, carriers and vending machines act in the order in which they stand in the level.
 void Play::update_traps()
 {
     Scene& scene = here_->scene;
     auto c = scene.carriers().begin();
-    const auto carriers_before = [&](int order) {
-        for (; c != scene.carriers().end() && c->order < order; ++c) update_carrier(*c);
+    auto m = scene.sales().begin();
+    const auto machines_before = [&](int order) {
+        for (; m != scene.sales().end() && m->second.order < order; ++m) update_vending(*m->first, m->second);
+    };
+    const auto others_before = [&](int order) {
+        for (; c != scene.carriers().end() && c->order < order; ++c) {
+            machines_before(c->order);
+            update_carrier(*c);
+        }
+        machines_before(order);
     };
     for (Trap& t : scene.traps()) {
-        carriers_before(t.order);
+        others_before(t.order);
         update_trap(t);
     }
-    carriers_before(INT_MAX);
+    others_before(INT_MAX);
 }
 
 void Play::update_trap(Trap& t)  // 0x448f91

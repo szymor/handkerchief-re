@@ -211,7 +211,7 @@ private:
     void update_items();
     void buy(const Object& machine);
     void update_covers();
-    void update_vending();
+    void update_vending(const Object& machine, Scene::Sale& sale);
     void draw(Canvas& canvas);
     void draw_player(Canvas& canvas);
     void draw_label(Canvas& canvas, const std::string& text, uint8_t color, const Rect& over);

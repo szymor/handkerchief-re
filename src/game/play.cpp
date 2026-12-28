@@ -1865,45 +1865,43 @@ void Play::update_covers()  // 0x42b755
     }
 }
 
-void Play::update_vending()  // 0x44a119
+void Play::update_vending(const Object& machine, Scene::Sale& sale)  // 0x44a119
 {
     const Exe& exe = assets_.exe;
     const auto random = [&] { return machine_.level_random(); };
     const bool later_world = std::tolower(level()[0]) - 'a' > 1;
-    for (auto& [machine, sale] : here_->scene.sales()) {
-        if (sale.lit && --sale.lit == 0) {
-            const auto v = here_->scene.vending(*machine);
-            const int x = machine->x, top = v->rect.top;
-            if (!v->item && v->kind == Scene::Vending::Switch) {
-                if (sale.sold) {
-                    sound_at(0x3f, x, machine->y);
-                    --sale.sold;
-                    sale.lit = 12;
-                    for (const Object& child : machine->children) work(child);
-                }
-            } else {
-                puff(kServed, x, top);
-                sound_at(0x3d, x, machine->y);
-                for (; sale.sold; --sale.sold) {
-                    uint32_t goods = v->item, extra = 0;
-                    const Weapon* extra_flight = &item_flight_;
-                    if (v->kind == Scene::Vending::Goods && later_world && !(random() & 7))
-                        extra = kMedal, extra_flight = &medal_flight_;
-                    else if (v->kind == Scene::Vending::Lottery)
-                        goods = exe.u32(kPrizes + 4 * uint32_t(random() & 7));
-                    else if (v->kind == Scene::Vending::Glucose && later_world && !(random() & 7))
-                        extra = kGlucose + 0x18 * uint32_t(random() & 1);
-                    const auto drop = [&](uint32_t item, const Weapon& flight) {
-                        const int dx = (random() & 7) - 4, dy = random() & 3;
-                        items_.emplace_back(load_item(exe, item), flight, Body{x + dx, top - dy, 16, 16, -8, -8}, 0, 0x4b, machine->y, machine_);
-                    };
-                    drop(goods, item_flight_);
-                    if (extra) drop(extra, *extra_flight);
-                }
+    if (sale.lit && --sale.lit == 0) {
+        const auto v = here_->scene.vending(machine);
+        const int x = machine.x, top = v->rect.top;
+        if (!v->item && v->kind == Scene::Vending::Switch) {
+            if (sale.sold) {
+                sound_at(0x3f, x, machine.y);
+                --sale.sold;
+                sale.lit = 12;
+                for (const Object& child : machine.children) work(child);
+            }
+        } else {
+            puff(kServed, x, top);
+            sound_at(0x3d, x, machine.y);
+            for (; sale.sold; --sale.sold) {
+                uint32_t goods = v->item, extra = 0;
+                const Weapon* extra_flight = &item_flight_;
+                if (v->kind == Scene::Vending::Goods && later_world && !(random() & 7))
+                    extra = kMedal, extra_flight = &medal_flight_;
+                else if (v->kind == Scene::Vending::Lottery)
+                    goods = exe.u32(kPrizes + 4 * uint32_t(random() & 7));
+                else if (v->kind == Scene::Vending::Glucose && later_world && !(random() & 7))
+                    extra = kGlucose + 0x18 * uint32_t(random() & 1);
+                const auto drop = [&](uint32_t item, const Weapon& flight) {
+                    const int dx = (random() & 7) - 4, dy = random() & 3;
+                    items_.emplace_back(load_item(exe, item), flight, Body{x + dx, top - dy, 16, 16, -8, -8}, 0, 0x4b, machine.y, machine_);
+                };
+                drop(goods, item_flight_);
+                if (extra) drop(extra, *extra_flight);
             }
         }
-        if (!sale.near) sale.shown = 0;
     }
+    if (!sale.near) sale.shown = 0;
 }
 
 void Play::update_items()
@@ -2619,8 +2617,8 @@ void Play::tick(uint32_t input)  // 0x424c01
     rain_back_.update(here_->scene.conditions(), machine_);
     update_ground();
     update_boxes();
-    update_vending();  // the scene stands last in every level that has one
     update_traps();
+    // The scene stands last in every level that has one.
     for (Farce& f : here_->farces) update_farce(f);
     update_effects();
     std::erase_if(loose_blasts_, [&](Blast& b) {  // 0x416f82

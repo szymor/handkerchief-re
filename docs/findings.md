@@ -638,6 +638,8 @@ stronger soldier of it (`0x43b2fd`, `0x43b793`), who keeps health and ammunition
 - Type 0 sells its item, from world `c` on with a medal one time in eight; type 1 one of
   eight prizes (`0x4871b8`); type 3 health, from world `c` on with more health one time in
   eight; type 2 works the traps that belong to it (`0x449356`).
+- Machines, traps and airships act in the order in which they stand in the level, which decides
+  who draws which random number. **Check:** `a1`, a machine after an airship.
 
 **Check:** three purchases in `a0` were recorded and replayed with only the keys: 209
 ticks after the player was put there, items, camera, sounds' random numbers and player are

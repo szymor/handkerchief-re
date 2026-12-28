@@ -98,7 +98,7 @@ public:
     std::optional<int> water_line(const Object& o) const { return switches_.height(o.text.at("switch")); }
     bool lift_shook() { return std::exchange(lift_shook_, false); }  // one that shakes the picture moved
     std::vector<Trap>& traps() { return traps_; }  // in the order they act
-    std::vector<Carrier>& carriers() { return carriers_; }  // `order` tells how both mix
+    std::vector<Carrier>& carriers() { return carriers_; }  // `order` tells how both and the machines mix
     std::vector<Billboard>& billboards() { return billboards_; }
     struct Count {
         int left = 0, all = 0;
@@ -147,6 +147,7 @@ public:
         int sold = 0;     // +0x5a: how many
         int shown = 0;    // +0x5c: the label shows for the first 99 ticks
         bool near = false;  // the player stands there
+        int order = 0;      // among the traps and carriers
     };
     std::map<const Object*, Sale, LevelOrder>& sales() { return sales_; }  // of all machines in the level
     // Scenery that hides the inside of a tunnel or house, and shows it while somebody is in there.

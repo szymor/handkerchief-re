@@ -47,7 +47,7 @@ struct Carrier {
     int door_x, door_y;
 
     const Object* object;
-    int order = 0;               // among the traps
+    int order = 0;               // among the traps and machines
     int x, y;
     Rect still;                  // the box before it moves
     int shown_x = 0, shown_y = 0;  // where the box is now

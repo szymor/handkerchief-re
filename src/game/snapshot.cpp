@@ -367,7 +367,11 @@ void Snapshot::scene(A& a, Scene& s)
     by_object(a, taken, [&](bool& v) { one(a, v); });
     if constexpr (A::kLoading)
         for (const auto& [o, v] : taken) s.taken_.insert(o);
+    const auto machines = s.sales_;  // the order is the level's and not saved
     by_object(a, s.sales_, [&](Scene::Sale& v) { all(a, v.lit, v.sold, v.shown, v.near); });
+    if constexpr (A::kLoading)
+        for (auto& [o, v] : s.sales_)
+            if (const auto m = machines.find(o); m != machines.end()) v.order = m->second.order;
     by_object(a, s.doors_, [&](bool& v) { one(a, v); });
     by_object(a, s.busy_, [&](int& v) { one(a, v); });
     if (a.version > 1) same_size(a, s.covers_, [&](auto& c) { all(a, c.second.open, c.second.shut); });
