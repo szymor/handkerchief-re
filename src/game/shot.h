@@ -97,7 +97,7 @@ struct Shot {
     int life = 0;                        // +0x64
     bool wet = false;                    // +0x68 bit 0
     bool rolling = false;                // +0x68 bit 1: on a floor
-    bool bounced = false;                // +0x68 bit 3: off a wall; the next one stops it
+    bool bounced = false;                // +0x68 bit 3: off a wall; another one before it flies free stops it
     bool touches = false;                // +0x68 bit 8: somebody or something in this tick
     bool touched = false;                // +0x68 bit 9: the same in the tick before
     uint8_t extra_stops = 0;             // +0x6d

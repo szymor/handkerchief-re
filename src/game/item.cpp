@@ -69,6 +69,8 @@ Item::End Item::land(const Rock& rock)
         turn = ball.bounce(rock);
         if (turn == Shot::Stopped) return Gone;
         landed = true;
+    } else {
+        ball.bounced = false;
     }
     if (ball.life && --ball.life == 0) return Gone;
     return turn == Shot::Turned ? Bounced : Lying;

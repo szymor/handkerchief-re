@@ -214,7 +214,10 @@ Shot::End Shot::land(const Motions& motions, const Rock& rock)
     const uint8_t cells = cells_touched(rock);
     wet = cells & kWater;
     Bounce turn = Slid;
-    if ((cells & stops_) || rolling) turn = bounce(rock);
+    if ((cells & stops_) || rolling)
+        turn = bounce(rock);
+    else
+        bounced = false;
     bounced_now = turn == Turned;
     if (turn == Stopped) return HitWall;
     if (life && --life == 0) return TimedOut;

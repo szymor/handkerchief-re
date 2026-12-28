@@ -430,8 +430,12 @@ untouchable for two ticks. For one tick after losing health a white sprite shows
   afloat (list at `0x47c658`). Its flags 1, 2 and 4 add cold, heat or poison.
 - On death a halo rises for 75 ticks (`CFlSKY`, sequence `0x493328`).
 
+**A bounce off a wall** marks a shot or item (+0x68 bit 3), and a marked one stops at the next
+wall. But the mark goes in the first tick in which it touches nothing (end of `0x42729f`), so
+it can bounce between walls as long as it flies free in between.
+
 **Grenades** (`0x41e329`, `0x4276bc`) start at definition +0xac with half the thrower's
-speed. They bounce off ceilings and once off a wall, and explode on floors and
+speed. They bounce off ceilings and walls, and explode on floors and
 characters. In water they do not explode. The explosion (`0x416f82`, data at weapon
 +0x4c) hurts one opponent touching it per tick, for 9 ticks. On a direct hit it is
 centred between grenade and target.
