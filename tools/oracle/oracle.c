@@ -26,6 +26,9 @@
 //   HDK_SAVE    "tick n": writes the saved game User/UserNN.HDK after that tick, followers and all
 //   HDK_LOAD    n: starts from that saved game instead of a new one
 //   HDK_PLACE2  the same for a second time, with the followers behind the player
+//   HDK_KILL    tick after which the player dies
+//   HDK_RND     if set, HDK_LOG.rnd gets every random number drawn and who drew it
+// HDK_LOG.snd gets the calls of the sound functions, and pieces that fly about.
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +44,7 @@ struct Record {
     unsigned char actor[kActorSize];
 };
 
-struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
+struct Object {                  // header in HDK_LOG.obj, followed by `size` bytes
     int tick, kind, list, size;  // kind 0: world, 1: enemy, 2: projectile, 3: item, 4: level name,
                                  // 5: follower (list: its place in the row), 6: waiting to join,
                                  // 7: speech balloon, 8: weather and wind, 9: number of drawn frames, and
@@ -51,7 +54,10 @@ struct Object {  // header in HDK_LOG.obj, followed by `size` bytes
 };
 enum { kEnemySize = 0x120, kControlSize = 0x24, kShotSize = 0x94, kItemSize = 0x78, kFollowerSize = 0x130 };
 
-static struct { int tick; unsigned mask; } script[4096];
+static struct {
+    int tick;
+    unsigned mask;
+} script[4096];
 static int script_len, ticks_wanted = 250, tick;
 static FILE *out, *objects;
 static unsigned held;
@@ -130,6 +136,75 @@ static void* __attribute__((fastcall)) poll(unsigned* self, int edx, int config)
     return self;
 }
 
+static FILE* heard;
+static unsigned __attribute__((fastcall)) (*sp)(void*, int, unsigned, unsigned, unsigned, unsigned);
+static unsigned __attribute__((fastcall)) (*s1)(void*, int, unsigned);
+static unsigned __attribute__((fastcall)) (*sv)(void*, int, unsigned, int);
+static unsigned __attribute__((fastcall)) (*sf)(void*, int, unsigned, int);
+static unsigned __attribute__((fastcall)) (*sn)(void*, int, unsigned, int);
+static unsigned __attribute__((fastcall)) (*st)(void*, int, unsigned, int);
+static unsigned __attribute__((fastcall)) h_play(void* t, int e, unsigned id, unsigned loop, unsigned a, unsigned b)
+{
+    unsigned h = sp(t, e, id, loop, a, b);
+    if (id != 0xffffffff) fprintf(heard, "%d play %x %x %d\n", tick, h, id, loop != 0);
+    return h;
+}
+static unsigned __attribute__((fastcall)) h_stop(void* t, int e, unsigned h)
+{
+    if (h) fprintf(heard, "%d stop %x\n", tick, h);
+    return s1(t, e, h);
+}
+static unsigned __attribute__((fastcall)) h_vol(void* t, int e, unsigned h, int v)
+{
+    if (h) fprintf(heard, "%d vol %x %d\n", tick, h, v);
+    return sv(t, e, h, v);
+}
+static unsigned __attribute__((fastcall)) h_fade(void* t, int e, unsigned h, int v)
+{
+    if (h) fprintf(heard, "%d fade %x %d\n", tick, h, v);
+    return sf(t, e, h, v);
+}
+static unsigned __attribute__((fastcall)) h_pan(void* t, int e, unsigned h, int v)
+{
+    if (h) fprintf(heard, "%d pan %x %d\n", tick, h, v);
+    return sn(t, e, h, v);
+}
+static unsigned __attribute__((fastcall)) h_pitch(void* t, int e, unsigned h, int v)
+{
+    if (h) fprintf(heard, "%d pitch %x %d\n", tick, h, v);
+    return st(t, e, h, v);
+}
+static int __attribute__((fastcall)) h_shoot(int* t, int e, int* a, int b, int* list)
+{
+    fprintf(heard, "%d shoot %p at %d,%d st %x list %p vt %x n %d cursor %d last %x ret %p\n", tick, (void*)t, t[6], t[7], t[0x20],
+            (void*)list, list ? list[0] : 0, list ? list[2] : 0, list ? list[0x13] : 0, t[0x26], __builtin_return_address(0));
+    return ((int(__attribute__((thiscall))*)(void*, int*, int, int*))0x41db15)(t, a, b, list);
+}
+static FILE* drawn;
+static int __attribute__((fastcall)) h_random(unsigned char* t)
+{
+    int* o;
+    __asm__ __volatile__("movl %%esi,%0" : "=m"(o));
+    unsigned ret = (unsigned)__builtin_return_address(0);
+    int i = ++t[0x1b24];
+    if (drawn) {
+        fprintf(drawn, "%d %d %x", tick, i, ret);
+        if (ret == 0x4190ff) fprintf(drawn, " actor %x at %d,%d st %x hit %x", o[0x1e], o[6], o[7], o[0x20], o[0x42]);
+        if (ret == 0x4284d0)
+            fprintf(drawn, " shot w %x at %d,%d v %x %x fl %x life %d", o[0x21], o[6], o[7], o[0x17], o[0x18], o[0x1a], o[0x19]);
+        fprintf(drawn, "\n");
+    }
+    return ((signed char*)0x47b148)[i];
+}
+static void* detour(unsigned at, void* to)
+{
+    unsigned char* t = VirtualAlloc(0, 16, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    memcpy(t, (void*)at, 5);
+    t[5] = 0xe9;
+    *(int*)(t + 6) = (int)at + 5 - (int)(t + 10);
+    hook(at, to);
+    return t;
+}
 static int demo_random;
 static unsigned __attribute__((fastcall)) (*original_demo)(void*, int, int, int, int);
 static unsigned __attribute__((fastcall)) demo(void* self, int edx, int a, int b, int c)
@@ -175,9 +250,10 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
         player[0xa8 / 4] = 0;
     }
     if (getenv("HDK_KEY") && atoi(getenv("HDK_KEY")) == tick)
-        ((void(__attribute__((thiscall)) *)(void*, int))0x441d67)((void*)((const int*)world[0x3c / 4])[0x70 / 4], 2);
+        ((void(__attribute__((thiscall))*)(void*, int))0x441d67)((void*)((const int*)world[0x3c / 4])[0x70 / 4], 2);
     int paid, money;
-    if (player && getenv("HDK_MONEY") && sscanf(getenv("HDK_MONEY"), "%d %d", &paid, &money) == 2 && paid == tick) player[0x118 / 4] = money;
+    if (player && getenv("HDK_MONEY") && sscanf(getenv("HDK_MONEY"), "%d %d", &paid, &money) == 2 && paid == tick)
+        player[0x118 / 4] = money;
     if (player && getenv("HDK_MASTER") && atoi(getenv("HDK_MASTER")) == tick) player[0x134 / 4] = 0;  // no longer without the Master item
     int beat[2] = {-1, -1};
     if (getenv("HDK_BEAT")) sscanf(getenv("HDK_BEAT"), "%d %d", &beat[0], &beat[1]);
@@ -206,9 +282,10 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     if (player && getenv("HDK_WOUND")) sscanf(getenv("HDK_WOUND"), "%d %d", &wound[0], &wound[1]);
     if (tick == wound[0] && player[2]) ((int**)player[1])[0][0x8c / 4] /= 2;
     if (tick == wound[1]) player[0x8c / 4] /= 2;
+    if (player && getenv("HDK_KILL") && atoi(getenv("HDK_KILL")) == tick) player[0x8c / 4] = 0;
     int item[6] = {0, 0, 10}, shield;
     if (player && getenv("HDK_SHIELD") && sscanf(getenv("HDK_SHIELD"), "%d %d", &shield, &item[3]) == 2 && shield == tick)
-        ((int(__attribute__((thiscall)) *)(void*, void*))((void**)player[0])[0x54 / 4])(player, item);
+        ((int(__attribute__((thiscall))*)(void*, void*))((void**)player[0])[0x54 / 4])(player, item);
     if (player) memcpy(r.actor, player, kActorSize);
     if (tick == 0) {
         const int* rock = *(int**)(world[0x3c / 4] + 0x6c);
@@ -233,10 +310,23 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     put_list(10, 0, (const int*)stage[0x54 / 4]);
     put_list(6, 0, (const int*)stage[0x58 / 4]);
     put_list(6, 1, (const int*)stage[0x5c / 4]);
+    for (int l = 0x40; l <= 0x4c; l += 4) {
+        const int* q = (const int*)stage[l / 4];
+        if (l != 0x44)
+            for (int i = 0; q && i < q[2]; ++i) {
+                const int* e = ((const int**)q[1])[i];
+                if (e && *e == 0x46ed68)
+                    fprintf(heard, "%d piece %x %d,%d v %x %x fl %x life %d w %x\n", tick, (int)e, e[6], e[7], e[0x5c / 4], e[0x60 / 4],
+                            e[0x68 / 4], e[0x64 / 4], e[0x84 / 4]);
+            }
+    }
     const int* effects = (const int*)stage[0x44 / 4];
     for (int i = 0; i < effects[2]; ++i) {
         const int* e = ((const int**)effects[1])[i];
         if (e && *e == 0x472008) put(7, i, e, 0x90, 0, 0);  // CSpBalSMOKE
+        if (e && *e == 0x46ed68)
+            fprintf(heard, "%d piece %x %d,%d v %x %x fl %x life %d w %x\n", tick, (int)e, e[6], e[7], e[0x5c / 4], e[0x60 / 4],
+                    e[0x68 / 4], e[0x64 / 4], e[0x84 / 4]);
     }
     const int* conditions = (const int*)world[0x50 / 4];  // weather, then 12 bytes each: rain, wind, direction
     if (conditions) put(8, 0, (const char*)conditions + 0x9c, 0x34, 0, 0);
@@ -244,7 +334,7 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     const char* when = getenv("HDK_RAIN");
     if (when && atoi(when) == tick) {
         int* weather = (int*)(world[0x50 / 4] + 0x9c);
-        ((void(__attribute__((thiscall)) *)(void*, int))((int*)*weather)[0x14 / 4])(weather, 1);
+        ((void(__attribute__((thiscall))*)(void*, int))((int*)*weather)[0x14 / 4])(weather, 1);
     }
     when = getenv("HDK_PAUSE");
     if (when && atoi(when) == tick) *(int*)(0x4aa148 + 0x20) = 1;
@@ -253,8 +343,10 @@ static void __attribute__((fastcall)) update(int* world, int edx, int arg)
     put(4, 0, level, sizeof level, 0, 0);
     int save, number;
     if (getenv("HDK_SAVE") && sscanf(getenv("HDK_SAVE"), "%d %d", &save, &number) == 2 && save == tick)
-        fprintf(stderr, "oracle: saved %d\n", ((int(__attribute__((thiscall)) *)(void*, int))0x425d03)(world, number));
+        fprintf(stderr, "oracle: saved %d\n", ((int(__attribute__((thiscall))*)(void*, int))0x425d03)(world, number));
     if (++tick >= ticks_wanted) {
+        fclose(heard);
+        if (drawn) fclose(drawn);
         fclose(out);
         fclose(objects);
         TerminateProcess(GetCurrentProcess(), 0);
@@ -275,6 +367,10 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     snprintf(name, sizeof name, "%s.obj", getenv("HDK_LOG"));
     objects = fopen(name, "wb");
     if (!out || !objects) return FALSE;
+    snprintf(name, sizeof name, "%s.snd", getenv("HDK_LOG"));
+    heard = fopen(name, "w");
+    sp = detour(0x45d1f6, h_play), s1 = detour(0x45d2c9, h_stop), sv = detour(0x45d303, h_vol), sf = detour(0x45d347, h_fade),
+    sn = detour(0x45d386, h_pan), st = detour(0x45d3ca, h_pitch);
 
     // World__update starts with five whole bytes of simple instructions.
     unsigned char* t = VirtualAlloc(0, 16, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
@@ -282,6 +378,12 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     t[5] = 0xe9;
     *(int*)(t + 6) = 0x424c06 - (int)(t + 10);
     original_update = (void*)t;
+    if (getenv("HDK_RND")) {
+        snprintf(name, sizeof name, "%s.rnd", getenv("HDK_LOG"));
+        drawn = fopen(name, "w");
+        setvbuf(drawn, 0, _IOFBF, 1 << 16);
+        hook(0x40f512, h_random);
+    }
     hook(0x424c01, update);
     // So does CCtrlDEMO's decision.
     t = VirtualAlloc(0, 16, MEM_COMMIT, PAGE_EXECUTE_READWRITE);

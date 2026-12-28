@@ -6,6 +6,11 @@ program that reads the files of the original Windows game and plays like it.
 **The game's own files are not included.** You need a copy of the English Windows version,
 1.0.0.1. This project has no connection with OPUS Corp. or the owners of the name.
 
+## Get it
+
+Every change makes a new package under *Releases* on GitHub: unpack it and start `bin/hdk`. It
+needs a 64-bit PC with SDL 3, on Debian 13 or a system at least as new. Or build it yourself:
+
 ## Build and install
 
 You need a C++20 compiler, CMake 3.20 or later, and SDL 3.
@@ -64,5 +69,6 @@ are not offered.
 
 - [docs/porting-plan.md](docs/porting-plan.md): what is done and what is left
 - [docs/findings.md](docs/findings.md): how the original works
+- [tests/README.md](tests/README.md): how the program is tested
 
 No licence has been chosen for this program yet.

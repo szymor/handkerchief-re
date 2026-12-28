@@ -1,0 +1,211 @@
+# The recordings of the original, and how the port compares with each.
+#
+# NAME[:PART] PROGRAM [ARGUMENTS] [SETTINGS] => RESULT
+#
+# NAME is the file of the recording and of its keys in keys/. Settings are the same for the
+# recorder (run.py --record) and the comparison; the numbers are ticks, places or amounts.
+# TICKS says how long to record a new one.
+# RESULT is the summary the comparison must give. "camera" and "app" count ticks in which the
+# camera or the free-running random numbers differ, which findings.md explains; everything in
+# brackets was compared without a difference. After a deliberate change: run.py --accept.
+
+# Movement, squads and fights in a0, each tick started from the original's state
+f0 trace a0 612 => 687 ticks compared, 0 differ
+f1 trace a0 612 => 687 ticks compared, 0 differ
+f2 trace a0 612 => 687 ticks compared, 0 differ
+f3 trace a0 612 => 687 ticks compared, 0 differ
+f4 trace a0 612 => 687 ticks compared, 0 differ
+g0 trace a0 612 => 1987 ticks compared, 0 differ
+g1 trace a0 612 => 1987 ticks compared, 0 differ
+g2 trace a0 612 => 1122 ticks compared, 1 differ
+g0:squad trace a0 612 --squad => follower ticks 3669, 0 differ; 5 joined, 5 left, 0 swaps
+g1:squad trace a0 612 --squad => follower ticks 2444, 0 differ; 2 joined, 1 left, 0 swaps
+g2:squad trace a0 612 --squad => follower ticks 1522, 0 differ; 2 joined, 2 left, 1 swaps
+h0:squad trace a0 612 --squad => follower ticks 2773, 0 differ; 5 joined, 2 left, 0 swaps
+f0:fight trace a0 612 --fight => soldier ticks 6860, 0 differ; shot ticks 2552, 0 differ; 138 shots fired, 0 hits, 0 kills; 23 thrown, 2 bounces, explosion ticks 124, 0 differ, burnt 0; player shot 0 times, touched 0 ticks, health 0 differ (immune: not compared) / 0 dropped, 0 taken, item ticks 0, 0 differ
+f1:fight trace a0 612 --fight => soldier ticks 6240, 0 differ; shot ticks 2485, 0 differ; 137 shots fired, 3 hits, 2 kills; 23 thrown, 2 bounces, explosion ticks 130, 0 differ, burnt 0; player shot 1 times, touched 5 ticks, health 0 differ (immune: not compared) / 2 dropped, 1 taken, item ticks 162, 1 differ
+f2:fight trace a0 612 --fight => soldier ticks 6860, 0 differ; shot ticks 2438, 0 differ; 139 shots fired, 0 hits, 0 kills; 23 thrown, 2 bounces, explosion ticks 124, 0 differ, burnt 0; player shot 0 times, touched 0 ticks, health 0 differ (immune: not compared) / 0 dropped, 0 taken, item ticks 0, 0 differ
+f3:fight trace a0 612 --fight => soldier ticks 6860, 0 differ; shot ticks 2248, 0 differ; 145 shots fired, 1 hits, 0 kills; 23 thrown, 2 bounces, explosion ticks 124, 0 differ, burnt 0; player shot 1 times, touched 6 ticks, health 0 differ (immune: not compared) / 0 dropped, 0 taken, item ticks 0, 0 differ
+f4:fight trace a0 612 --fight => soldier ticks 5822, 0 differ; shot ticks 2234, 0 differ; 93 shots fired, 4 hits, 2 kills; 23 thrown, 2 bounces, explosion ticks 138, 0 differ, burnt 5; player shot 2 times, touched 9 ticks, health 0 differ / 2 dropped, 2 taken, item ticks 87, 0 differ
+
+# The same recordings, running freely from one state of the original
+g0:free squad 612 1 => 17 ticks differ; squad size in the original: 656:1 729:2 865:3 887:4 1035:5 1047:4 1406:3 1619:2 1715:1 2059:0
+g1:free squad 612 1 => 17 ticks differ; squad size in the original: 656:1 903:2 1406:1
+g2:free squad 612 => 17 ticks differ; squad size in the original: 656:1 751:2 1259:1 1672:0
+r0:rain squad 612 RAIN=625 => 0 ticks differ; squad size in the original:
+r1:rain squad 612 1 RAIN=620 => 0 ticks differ; squad size in the original:
+door whole 612 1 => 287 ticks, 0 differ
+exit whole 612 1 => 337 ticks, 3 differ
+power whole 611 => 188 ticks, 0 differ
+master whole 611 1 => 148 ticks, 16 differ
+
+# The opening scene, up to the tick given
+h0:opening scene 608 START=180 SAFE=1 => 608 ticks
+s2:opening scene 607 START=180 => 607 ticks; (balloons compared) 226
+r0:opening scene 624 START=180 => 624 ticks; (balloons compared) 226
+s0:opening scene 611 START=180 => 611 ticks; (balloons compared) 226
+s3:opening scene 635 START=180 => 635 ticks; (balloons compared) 226
+g2:opening scene 609 START=180 => 609 ticks
+op0:opening scene 899 START=180 => 899 ticks; (balloons compared) 226
+
+# The title's squad
+t0 demo 10 => 899 ticks
+t1 demo 33 => 899 ticks
+t2 demo 0 => 299 ticks
+t3 demo 43 => 299 ticks
+t4 demo 1 => 299 ticks
+t5 demo 2 => 299 ticks
+
+# Vehicles driven by the player
+u0 scene START=180 LEVEL=a0_c AT="20 1604 679" SAFE=1 => 299 ticks; (balloons compared) 278 (props compared) 299 camera 1
+u1 scene START=180 LEVEL=b1_a AT="20 2196 515" SAFE=1 => 299 ticks; camera 1
+w2 scene START=180 LEVEL=b1 AT="20 640 731" SAFE=1 => 299 ticks; camera 3
+q2 scene START=180 LEVEL=D0_I AT="20 2560 660" SAFE=1 => 399 ticks; camera 1
+q3 scene START=180 LEVEL=D0_I AT="20 2860 660" SAFE=1 => 399 ticks; camera 8
+
+# Switches, traps, moving ground and water; in the second half with airships as well
+n0 scene START=180 LEVEL=G0_A AT="20 700 300" SAFE=1 => 299 ticks; camera 1
+n1 scene START=180 LEVEL=b1_a AT="20 2020 500" SAFE=1 => 299 ticks; camera 1
+n2 scene START=180 LEVEL=G2 AT="20 872 780" SAFE=1 => 359 ticks; camera 1
+n3 scene START=180 LEVEL=D0_I AT="20 1144 690" SAFE=1 => 399 ticks; camera 59
+n4 scene START=180 LEVEL=C0_E AT="20 400 330" SAFE=1 RAIN=60 => 899 ticks; camera 1
+n5 scene START=180 LEVEL=F0_A AT="20 1200 300" SAFE=1 => 299 ticks; camera 1
+n6 scene START=180 LEVEL=C0_G AT="20 1300 240" SAFE=1 RAIN=60 => 899 ticks; camera 8
+n7 scene START=180 LEVEL=D0_F AT="20 1900 420" SAFE=1 => 359 ticks; camera 1
+n8 scene START=180 LEVEL=E0_A AT="20 660 360" SAFE=1 => 299 ticks; (items compared) 136 camera 1
+n9 scene START=180 LEVEL=H0_A AT="20 480 340" SAFE=1 => 299 ticks; camera 1
+na scene START=180 LEVEL=I1_A AT="20 660 380" SAFE=1 => 299 ticks; (items compared) 134 camera 1
+nb scene START=180 LEVEL=I0_A AT="20 1500 300" SAFE=1 => 299 ticks; camera 1
+nc scene START=180 LEVEL=H1_A AT="20 300 380" SAFE=1 => 299 ticks; camera 1
+nd scene START=180 LEVEL=C1_A AT="20 2100 540" SAFE=1 => 299 ticks; camera 1
+ne scene START=180 LEVEL=G0_A AT="20 860 300" SAFE=1 => 299 ticks; camera 1
+mc scene START=180 LEVEL=C0_D AT="20 100 265" SAFE=1 => 399 ticks; camera 1
+m1 scene START=180 LEVEL=b0_e AT="20 620 592" SAFE=1 => 299 ticks; camera 279
+m2 scene START=180 LEVEL=N0_C1 AT="20 1920 880" SAFE=1 => 419 ticks; camera 1
+m3 scene START=180 LEVEL=C1 AT="20 3132 880" SAFE=1 => 299 ticks; camera 1
+m4 scene START=180 LEVEL=D1 AT="20 540 740" SAFE=1 => 299 ticks; camera 1
+m5 scene START=180 LEVEL=E2 AT="20 960 1270" SAFE=1 => 299 ticks; camera 1
+md scene START=180 LEVEL=C0_C AT="20 2200 560" SAFE=1 => 299 ticks; camera 51
+m7 scene START=180 LEVEL=D0_C AT="20 1130 560" SAFE=1 => 299 ticks; camera 279
+m8 scene START=180 LEVEL=I1_B AT="20 1500 380" SAFE=1 => 299 ticks; camera 1
+m9 scene START=180 LEVEL=H1 AT="20 2416 280" SAFE=1 => 299 ticks; camera 1
+ma scene START=180 LEVEL=D0_E AT="20 2076 576" SAFE=1 => 299 ticks; app 175 camera 279
+mb scene START=180 LEVEL=b0 AT="20 1400 590" SAFE=1 RAIN=60 => 899 ticks; (balloons compared) 302 camera 293
+
+# Boss levels and solid blocks
+z0 scene START=180 LEVEL=a2 AT="20 900 270" SAFE=1 => 399 ticks; camera 8
+z1 scene START=180 LEVEL=b2 AT="20 1400 280" SAFE=1 => 399 ticks; camera 8
+z2 scene START=180 LEVEL=b0_b AT="20 3780 480" SAFE=1 => 399 ticks; (props compared) 798 camera 1
+z3 scene START=180 LEVEL=E2 AT="20 800 900" SAFE=1 => 399 ticks; camera 1
+z4 scene START=180 LEVEL=F2 AT="20 1400 300" SAFE=1 => 399 ticks; camera 8
+z5 scene START=180 LEVEL=D0_K AT="20 1180 860" SAFE=1 => 399 ticks; (props compared) 1197 camera 1
+z6 scene START=180 LEVEL=C2 AT="20 1460 350" SAFE=1 => 399 ticks; camera 8
+z7 scene START=180 LEVEL=D2 AT="20 1400 560" SAFE=1 => 399 ticks; camera 8
+z8 scene START=180 LEVEL=G2 AT="20 1400 400" SAFE=1 => 399 ticks; camera 8
+z9 scene START=180 LEVEL=H2 AT="20 1400 290" SAFE=1 => 399 ticks; camera 1
+za scene START=180 LEVEL=I2 AT="20 1240 530" SAFE=1 => 399 ticks; camera 1
+zb scene START=180 LEVEL=I2 AT="20 3150 540" SAFE=1 => 399 ticks; camera 1
+zd scene START=180 LEVEL=I2 AT="20 2500 300" SAFE=1 => 399 ticks; camera 379
+zc scene START=180 LEVEL=I1_B AT="20 3960 380" SAFE=1 => 399 ticks; camera 1
+
+# Bosses beaten: the switches of the billboards are set after tick 30, bosses lose all health after the ticks in BEAT
+k0 scene START=180 LEVEL=a2 AT="20 900 270" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 280 (items compared) 2496 camera 8
+k1 scene START=180 LEVEL=b2 AT="20 1400 280" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 1293 (items compared) 3201 camera 8
+k2 scene START=180 LEVEL=b0_b AT="20 3780 480" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 2533 (props compared) 1038 camera 1
+k3 scene START=180 LEVEL=E2 AT="20 800 900" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 5324 (items compared) 12366 camera 1
+k4 scene START=180 LEVEL=F2 AT="20 1400 300" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 5010 (items compared) 10432 camera 8
+k5 scene START=180 LEVEL=D0_K AT="20 1180 860" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (props compared) 1557 camera 1
+k6 scene START=180 LEVEL=C2 AT="20 1460 350" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 3070 (items compared) 5645 camera 8
+k7 scene START=180 LEVEL=D2 AT="20 1400 560" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 322 (items compared) 7156 camera 8
+k8 scene START=180 LEVEL=G2 AT="20 1400 400" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 7001 (items compared) 14765 camera 8
+k9 scene START=180 LEVEL=H2 AT="20 1400 290" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 3984 (items compared) 10469 camera 1
+kb scene START=180 LEVEL=I2 AT="20 3150 540" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 4140 (items compared) 18917 app 150 camera 1
+kd scene START=180 LEVEL=I2 AT="20 2500 300" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 4129 (items compared) 18918 camera 499
+kc scene START=180 LEVEL=I1_B AT="20 3960 380" SAFE=1 KEY=30 BEAT="300 420" => 519 ticks; (followers compared) 21082 (items compared) 24694 app 185 camera 1
+
+# Small soldiers, volunteers, suppliers and key men
+x0 scene START=180 LEVEL=a1 AT="20 3960 800" => 399 ticks; camera 1
+x1 scene START=180 LEVEL=a1_a AT="20 1220 910" SAFE=1 => 399 ticks; (balloons compared) 207 camera 1
+x2 scene START=180 LEVEL=G1_A AT="20 1160 780" SAFE=1 => 399 ticks; app 203 camera 1
+x3 scene START=180 LEVEL=D1_A AT="20 656 1500" SAFE=1 => 399 ticks; camera 1
+x4 scene START=180 LEVEL=E1_A AT="20 236 890" SAFE=1 => 399 ticks; camera 1
+me scene START=180 LEVEL=D0_E AT="20 1400 500" SAFE=1 => 299 ticks; camera 1
+y0 scene START=180 LEVEL=D0_E AT="20 2090 530" SAFE=1 => 1199 ticks; (items compared) 3200 camera 1
+y1 scene START=180 LEVEL=D0_E AT="20 1480 630" SAFE=1 => 899 ticks; (items compared) 597 camera 1
+y2 scene START=180 LEVEL=C0_D AT="20 160 270" SAFE=1 => 1199 ticks; (items compared) 243 camera 1
+
+# Key holes, a save box and lamps
+key0 scene START=180 LEVEL=a1 AT="20 2230 270" SAFE=1 SENT=1 => 299 ticks; (balloons compared) 214 (followers compared) 1495 camera 1
+key1 scene START=180 LEVEL=a0_b AT="20 1092 340" SAFE=1 SENT=1 PAY="100 3000" => 137 ticks; camera 117
+key2 scene START=180 LEVEL=J0 AT="20 488 1160" SAFE=1 SENT=1 => 219 ticks; camera 50
+key3 scene START=180 LEVEL=J0 AT="20 488 1160" SAFE=1 SENT=1 PAY="20 3000" => 219 ticks; camera 50
+key4 scene START=180 LEVEL=a1_a AT="20 1220 910" SAFE=1 SENT=1 => 399 ticks; (balloons compared) 344 (followers compared) 55 (sent compared) 10 camera 1
+
+# Levels left and entered again after some of the enemies died or changed sides
+backa scene START=180 LEVEL=D0_J AT="20 60 790" SAFE=1 SENT=1 HURT="60 200" => 399 ticks; (followers compared) 9084 (items compared) 1004 camera 1
+backb scene START=180 LEVEL=E0 AT="20 60 590" SAFE=1 SENT=1 HURT="60 200" => 399 ticks; (followers compared) 7272 (items compared) 840 camera 54
+backc scene START=180 LEVEL=D0_I AT="20 60 750" SAFE=1 SENT=1 HURT="60 200" => 399 ticks; (followers compared) 5961 (items compared) 368 camera 54
+
+# Followers on a slope that meets a thin floor
+slope scene START=180 LEVEL=E0 AT="20 745 972" SAFE=1 => 519 ticks; (followers compared) 16608 camera 1
+
+# Pools of every kind, entered and left
+
+# Volunteers following through water, over ladders and thin floors, and left behind
+fa scene START=180 LEVEL=E1_A AT="20 130 890" AT2="70 1280 470" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 143 (squad compared) 1677 camera 20
+fc scene START=180 LEVEL=D1_A AT="20 656 1500" AT2="80 2380 490" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 138 (squad compared) 1560 camera 86
+fd scene START=180 LEVEL=D1_A AT="20 656 1500" AT2="80 520 490" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 138 (squad compared) 1560 camera 87
+fe scene START=180 LEVEL=a1 AT="20 3960 800" AT2="80 940 710" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 2195 (items compared) 82 (squad compared) 401 camera 62
+ff scene START=180 LEVEL=a1 AT="20 3960 800" AT2="80 5560 750" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 2195 (squad compared) 401 camera 13
+fg scene START=180 LEVEL=a1 AT="20 3960 800" AT2="80 2100 350" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 2195 (squad compared) 401 camera 13
+fh scene START=180 LEVEL=E1_A AT="70 520 830" AT2="20 130 890" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 143 (squad compared) 1925 camera 63
+fi scene START=180 LEVEL=D1_A AT="80 900 1500" AT2="20 656 1500" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 138 (squad compared) 1560 camera 2
+fj scene START=180 LEVEL=E1_A AT="70 600 870" AT2="20 130 890" SQUAD=1 SAFE=1 => 439 ticks; (followers compared) 143 (squad compared) 1913 camera 9
+
+# What a vehicle can use: a machine (vm0, vm1) and a switch (vm4) not, an unmarked exit (vm2) not, a marked one (vm3)
+vm0 scene START=180 LEVEL=a1 AT="120 440 690" AT2="200 650 885" PAY="100 5000" SAFE=1 => 459 ticks; (followers compared) 2295 camera 2
+vm1 scene START=180 LEVEL=a1 AT="120 440 690" AT2="200 650 885" PAY="100 5000" SAFE=1 => 459 ticks; (followers compared) 2295 camera 2
+vm2 scene START=180 LEVEL=b1_a AT="120 2196 505" AT2="200 808 1170" PAY="100 5000" SAFE=1 => 459 ticks; camera 2
+vm3 scene START=180 LEVEL=a1 AT="120 440 690" AT2="200 7560 660" PAY="100 5000" SAFE=1 => 459 ticks; (followers compared) 1334 camera 20
+vm4 scene START=180 LEVEL=a1 AT="120 440 690" AT2="200 232 900" PAY="100 5000" SAFE=1 => 459 ticks; (followers compared) 2295 camera 2
+
+# Ammunition bought, a skull among it, which kills
+sk1 scene START=180 LEVEL=C0_A AT="100 2388 295" PAY="100 50000" => 459 ticks; (followers compared) 4590 (items compared) 1099 app 251 camera 359 enemy 315 shots 16
+
+# Followers getting into the player's vehicle or left behind
+nv1 scene START=180 LEVEL=a1 AT="20 3960 800" AT2="120 440 690" MASTER=10 SQUAD=1 SAFE=1 => 339 ticks; (followers compared) 1695 (squad compared) 190 camera 31
+nv2 scene START=180 LEVEL=a1 AT="20 3960 800" AT2="120 410 690" MASTER=10 SQUAD=1 SAFE=1 => 339 ticks; (followers compared) 1695 (squad compared) 200 camera 41
+nv3 scene START=180 LEVEL=a1 AT="20 3960 800" AT2="120 484 690" MASTER=10 SQUAD=1 SAFE=1 => 229 ticks; (followers compared) 1145 (squad compared) 191 camera 35
+nv4 scene START=180 LEVEL=a1 AT="20 3960 800" AT2="120 400 690" MASTER=10 SQUAD=1 SAFE=1 => 229 ticks; (followers compared) 1145 (squad compared) 122 camera 38
+nv5 scene START=180 LEVEL=a1_a AT="20 1220 910" AT2="120 1258 246" MASTER=10 SQUAD=1 SAFE=1 => 299 ticks; (balloons compared) 235 (followers compared) 64 (squad compared) 361 camera 38
+nv6 scene START=180 LEVEL=a1_a AT="20 1220 910" AT2="120 1180 246" MASTER=10 SQUAD=1 SAFE=1 => 299 ticks; (balloons compared) 235 (followers compared) 64 (squad compared) 408 camera 38
+
+# The nurse alone; first the nurse and then the player lose half their health
+heal scene START=180 LEVEL=a1 AT="20 3960 800" WOUND="140 240" SQUAD=1 => 339 ticks; (followers compared) 1695 (squad compared) 301 camera 1
+
+# A shield picked up on foot is gone after boarding
+shield scene START=180 LEVEL=a1 AT="20 3960 800" AT2="120 440 690" SHIELD="130 400" SQUAD=1 => 339 ticks; (followers compared) 1695 (shield compared) 339 (squad compared) 190 camera 31
+
+# The scenes of b0, C0 and D0 with the player acting afterwards and the bosses beaten
+tb scene START=180 LEVEL=b0 BEAT="1200 1300" SAFE=1 => 1699 ticks; (balloons compared) 302 (followers compared) 1697 app 158 camera 157
+tc scene START=180 LEVEL=C0 BEAT="1000 1200" SAFE=1 => 1699 ticks; (balloons compared) 529 (followers compared) 30582 balloon 303 camera 98
+td scene START=180 LEVEL=D0 BEAT="1200 1350" SAFE=1 => 1699 ticks; (balloons compared) 531 (followers compared) 35679 balloon 76 camera 32
+
+# The money box of J0_A, rich and poor
+boxr scene START=180 LEVEL=j0_a MASTER=20 AT="20 2100 267" PAY="20 12000" SAFE=1 => 999 ticks
+boxp scene START=180 LEVEL=j0_a MASTER=20 AT="20 2100 267" PAY="20 3000" SAFE=1 => 699 ticks
+
+# Games saved by the original, loaded by both; ld_u is the sample that came with the game
+ld_a scene SAVE=a.HDK SAFE=1 SENT=1 => 249 ticks; (followers compared) 1245
+ld_b scene SAVE=b.HDK SAFE=1 SENT=1 => 249 ticks; (followers compared) 7955
+ld_c scene SAVE=c.HDK SAFE=1 SENT=1 => 249 ticks; (balloons compared) 249 (items compared) 316 (props compared) 249
+ld_d scene SAVE=d.HDK SAFE=1 SENT=1 => 249 ticks; (followers compared) 747 (props compared) 498
+ld_e scene SAVE=e.HDK SAFE=1 SENT=1 => 249 ticks; (followers compared) 2988
+ld_f scene SAVE=f.HDK SAFE=1 SENT=1 => 249 ticks; (followers compared) 5727 (items compared) 477
+ld_g scene SAVE=g.HDK SAFE=1 SENT=1 => 249 ticks
+ld_h scene SAVE=h.HDK SAFE=1 SENT=1 => 249 ticks; (followers compared) 3876 app 148
+ld_i scene SAVE=i.HDK SAFE=1 SENT=1 => 249 ticks; (props compared) 747
+ld_u scene SAVE=User/User01.HDK SAFE=1 SENT=1 => 249 ticks; (balloons compared) 132 (followers compared) 4482 camera 20
+
+# No recording: checksums of the port's own title screen
+title hdk --headless --ticks 300 => tick 300 state e2477f42cdb99497 picture 4d593a6c9c235856

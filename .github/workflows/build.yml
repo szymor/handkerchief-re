@@ -1,0 +1,76 @@
+# Builds and checks every push and pull request. A push to master that passes becomes a release.
+# The original game's files are not here, so the tests that need them only run locally: tests/run.py.
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:13  # the oldest Debian with SDL 3, so the program runs on that and newer systems
+    timeout-minutes: 30
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates cmake file g++ git libsdl3-dev ninja-build python3
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the check for game data looks at the whole history
+
+      - name: No file of the original game may be here
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 tests/no_game_data.py
+
+      - name: Build the game and the test programs
+        run: |
+          cmake -S . -B build -G Ninja -DHDK_TESTS=ON -DHDK_BUILD=${{ github.run_number }}
+          cmake --build build
+
+      - name: Pack
+        run: cpack --config build/CPackConfig.cmake -B dist
+
+      - name: Try the packed program without the game
+        run: tests/package.sh dist/handkerchief-*.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: dist/handkerchief-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # to make the tag and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: dist
+
+      - name: Publish
+        run: |
+          package=$(basename dist/handkerchief-*.tar.gz)
+          version=$(echo "$package" | sed -E 's/^handkerchief-([0-9.]+)-.*/\1/')
+          tests/release_notes.sh "$package" > notes.md
+          (cd dist && sha256sum "$package" > "$package.sha256")
+          gh release create "v$version" dist/* --target "$GITHUB_SHA" --title "Handkerchief $version" --notes-file notes.md --latest

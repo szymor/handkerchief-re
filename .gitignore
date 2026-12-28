@@ -8,3 +8,7 @@
 # Local analysis: Ghidra project, decompiler output, extracted data
 /work/
 /build/
+
+# Builds and results of tests/run.py
+/build-*/
+__pycache__/

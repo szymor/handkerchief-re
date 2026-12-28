@@ -9,6 +9,14 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 add_compile_options(-Wall -Wextra -Wconversion)
 
+set(HDK_BUILD "" CACHE STRING "Number of an automatic build, added to the version of the package")
+option(HDK_TESTS "Build the test programs, which need the original game's files to run" OFF)
+option(HDK_SANITIZE "Check memory use and undefined behaviour while running" OFF)
+if(HDK_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # No SDL in the layers below.
 add_library(formats STATIC src/formats/bytes.cpp src/formats/bmp.cpp src/formats/exe.cpp src/formats/gamedata.cpp src/formats/level.cpp
             src/formats/save.cpp src/formats/wav.cpp)
@@ -31,6 +39,10 @@ target_link_libraries(hdkview PRIVATE game SDL3::SDL3)
 add_executable(hdk src/platform/main.cpp src/platform/mixer.cpp src/platform/platform.cpp src/platform/replay.cpp)
 target_link_libraries(hdk PRIVATE game SDL3::SDL3)
 
+if(HDK_TESTS)
+  add_subdirectory(tests)
+endif()
+
 # Installing and packing. None of the original game's files may ever get in here.
 include(GNUInstallDirs)
 install(TARGETS hdk RUNTIME)
@@ -41,5 +53,9 @@ install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
 set(CPACK_GENERATOR TGZ)
 set(CPACK_PACKAGE_NAME handkerchief)
 set(CPACK_STRIP_FILES ON)
-set(CPACK_PACKAGE_FILE_NAME handkerchief-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR})
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+if(HDK_BUILD)
+  string(APPEND CPACK_PACKAGE_VERSION .${HDK_BUILD})
+endif()
+set(CPACK_PACKAGE_FILE_NAME handkerchief-${CPACK_PACKAGE_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR})
 include(CPack)

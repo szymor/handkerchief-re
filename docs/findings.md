@@ -305,7 +305,8 @@ load with everybody in the right place. Not compared: a save with small soldiers
     build/hdkcheck GAME_DIR              parse all levels
     build/hdkcheck GAME_DIR SAVE_FILE    check a save
     build/hdkview GAME_DIR a0            level viewer; run without arguments for keys
-    build/hdktrace GAME_DIR a0 LOG       compare movement with a log of the original
+    build/hdktrace GAME_DIR a0 LOG       compare movement with a recording of the original
+    tests/run.py                         every comparison and test, see tests/README.md
 
 ### Start-up logos and title screen
 The outer loop (`0x451399`) runs logos, title and game, and round again, with a black second
@@ -696,6 +697,8 @@ random position, balloons and the number of shots all agree. The second random s
   Only those inside lend a weapon, count as crew and stand at the vehicle's place afterwards.
   Nobody is healed meanwhile (`0x43168a`), and only a key man outside can go to a key hole.
   Enemies' squads run the same code (read, never seen in a recording).
+  An enemy hit by a turncoat bomb in the tick it gets in ends up in two lists at once in the original
+  (`0x42e0ab`). In the port it changes sides and stays outside.
 - **Crew:** a soldier marker with a vehicle puts its followers inside at once, since they start
   at the same place. Those inside are silent (message 0xb) and never learn that they hit something.
 - **Fire** (`0x41db15`): one shot whose look depends on the crew, or a fan of up to eight

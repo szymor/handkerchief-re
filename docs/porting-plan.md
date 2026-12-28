@@ -121,6 +121,8 @@ player positions as the original, or each difference is explained.
 - [x] A screen to choose keys and buttons
 - [x] Clear message when game data is missing or is a different version
 - [x] Packaging without game data, plus build and install instructions
+- [x] Tests in the repository, run by one command ([tests/README.md](../tests/README.md))
+- [x] Automatic build and checks for every push; each push to `master` makes a release
 - [ ] Optional improvements, off by default
 
 ### Later
@@ -147,5 +149,5 @@ player positions as the original, or each difference is explained.
 1. Pick the next unticked item.
 2. Trace it in the binary and record the addresses in `findings.md`.
 3. Implement it, citing those addresses.
-4. Check it against the data files or the running original.
+4. Check it against the data files or the running original, and run `tests/run.py`.
 5. Check `git status` for game data, then commit and tick the item.

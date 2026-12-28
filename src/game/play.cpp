@@ -1254,6 +1254,7 @@ void Play::update_squad()  // 0x4196af
         a.status &= ~0x200u;
         if (!boards) fire(a, 1, -1);
         if (!a.health) {
+            aboard_ -= boards;
             die(a);
             bury(std::move(a), 1);
             squad_.erase(s);
@@ -2333,7 +2334,10 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
         after_move(a);
         a.status |= 0x200;
         if (!boards) fire(a, 0, -1);
+        // Whoever goes in the very tick of boarding does not sit inside. The original gets muddled there.
+        const auto stay_out = [&] { leader->aboard -= std::exchange(boards, false); };
         if (!a.health) {
+            stay_out();
             die(a);
             bury(std::move(a), 0);
             row.erase(s);
@@ -2342,6 +2346,7 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
             continue;
         }
         if ((a.hit & 0x300) && !is_boss(a)) {
+            stay_out();
             --turn(leader, s)->ticks;
             continue;
         }
@@ -2350,6 +2355,7 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
         press(a, meek || scene_runs() || is_runner(a.def().va) ? nullptr : near);
         finish_tick(a, stood, 0);
         if (welcome(a)) {
+            stay_out();
             join(here_->waiting, turn(leader, s), true);
             continue;
         }
