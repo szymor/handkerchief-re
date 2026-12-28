@@ -998,6 +998,9 @@ happens when the last billboard of a level falls.
 - A leader who changes sides or gives somebody up still makes a step in that tick, because `0x42dbc1`
   goes on after `0x418e47`.
 - The list of the dead holds 32 (16 on the player's side). Whoever drops out of it falls silent (`0x4254d2`).
+- The loop of a gun ends in the movement function (`0x41b85c`), which everybody goes through: also an empty vehicle
+  whose driver left while firing, and the dead. A change of level destroys all characters (`0x423e25`), and each one
+  falls silent then (`0x418548`).
 
 **Check:** 21 recordings (400 to 1000 ticks) in which the original's calls of the sound functions were
 logged with volume, pan and pitch. Weather, boarding, hits and weapons agree. The rain in `b0` starts

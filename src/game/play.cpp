@@ -305,6 +305,9 @@ void Play::enter(const std::string& level)  // 0x425fc3
         if (const Object* o = s.key_hole) here_->scene.switches().operate(o->text.at("switch"), int8_t(o->num.at("value")));
     const Scene& from = here_->scene;
     for (Actor& a : here_->wrecks) quiet(a);
+    for (auto& side : here_->bodies)  // some fell in this very tick
+        for (Actor& a : side) quiet(a);
+    for (Actor& a : here_->vehicles) quiet(a);
     quiet_scene();
     Place& next = load(level);
     show_progress(here_->scene.switches(), next.scene.level().name[0] - 'a');
@@ -747,7 +750,7 @@ void Play::update_vehicles()
     for (Actor& a : here_->vehicles) {
         a.begin_tick();
         a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, nullptr, {}, pusher(a));
-        splash(a);
+        after_move(a);
         a.status &= ~0x200u;
         a.end_tick();
         a.anim.pose = 1;  // 0x432db6
@@ -811,7 +814,7 @@ void Play::update_props()  // 0x4342aa
         stand(a, false);
         a.begin_tick();
         a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, nullptr, {}, pusher(a));
-        splash(a);
+        after_move(a);
         a.status &= ~0x200u;
         a.end_tick();
         stand(a, true);
@@ -854,7 +857,7 @@ void Play::update_wrecks()
     for (Actor& a : here_->wrecks) {
         a.begin_tick();
         a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }, {}, nullptr, {}, pusher(a));
-        splash(a);
+        after_move(a);
         a.end_tick();
         if (is_prop(a)) {
             rest(a);
@@ -921,7 +924,15 @@ void Play::blow_up(const Actor& a, int pieces, int list, uint32_t blast)  // 0x4
     sound_at(0x1e, a.body.x, a.body.y);
 }
 
-// What happens at the surface and below it (in 0x419c4f).
+// What everybody's movement leads to (in 0x419c4f), also that of empty vehicles and the dead:
+// a long shot ends when nobody shoots any more (0x41b85c).
+void Play::after_move(Actor& a)
+{
+    if (!a.shoot_ticks) hush(a);
+    splash(a);
+}
+
+// What happens at the surface and below it.
 void Play::splash(const Actor& a)
 {
     const Actor::Dip& d = a.dip;
@@ -1152,7 +1163,7 @@ void Play::update_waiting()  // the end of 0x42dbc1
         tend_runner(a);
         a.begin_tick();
         a.leave_trail(a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }));
-        splash(a);
+        after_move(a);
         a.status &= ~0x200u;
         a.end_tick();
         a.status |= 0xc000;
@@ -1171,7 +1182,7 @@ void Play::update_bodies(int side)
         Actor& a = *at;
         a.begin_tick();
         a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
-        splash(a);
+        after_move(a);
         if (a.status & 2) {
             a.end_tick();
             ++at;
@@ -1239,7 +1250,7 @@ void Play::update_squad()  // 0x4196af
             ++aboard_;
             arm();
         }
-        splash(a);
+        after_move(a);
         a.status &= ~0x200u;
         if (!boards) fire(a, 1, -1);
         if (!a.health) {
@@ -1340,7 +1351,7 @@ void Play::update_sent()
             if (s->control.gives_up) a.health = 0;
             return action;
         }));
-        splash(a);
+        after_move(a);
         a.status &= ~0x200u;
         if (!s->key_hole) a.status |= 0x101;
         if (s->control.arrived) turn_key(*s->key_hole);
@@ -2087,7 +2098,6 @@ void Play::tread(Actor& a, int row)
 
 void Play::fire(Actor& who, int list, int owner)
 {
-    if (!who.shoot_ticks) hush(who);
     if (!who.launched.empty()) launch(who, who.launched, *who.weapon, list, owner);
     if (!who.thrown.empty()) launch(who, who.thrown, *who.thrown_with, list, owner);
 }
@@ -2315,7 +2325,7 @@ void Play::update_followers(Soldiers::iterator leader, const Actor* first_step)
             ++leader->aboard;
             muster(*leader);
         }
-        splash(a);
+        after_move(a);
         a.status |= 0x200;
         if (!boards) fire(a, 0, -1);
         if (!a.health) {
@@ -2418,7 +2428,7 @@ void Play::update_enemies()
             at = e;
             continue;
         }
-        splash(a);
+        after_move(a);
         if (a.hit & 0x80000000) {  // it has left for good
             quiet(a);
             if (e->mark) e->mark->spent = e->mark->on_foot = true;  // 0x446633
@@ -2664,7 +2674,7 @@ void Play::update_player(uint32_t input)
         }
         player_.begin_tick();
         player_.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; });
-        splash(player_);
+        after_move(player_);
         player_.end_tick();
         return;
     }
@@ -2705,7 +2715,7 @@ void Play::update_player(uint32_t input)
         aboard_ = 0;  // the others follow
         return ride(input & kActionBits & ~(kActionBits << 16));  // it moves in this tick already
     }
-    splash(player_);
+    after_move(player_);
     if (player_.result & 0xc000000) hud_.react(Hud::Struck);
     fire(player_, 1, -1);
     if (!player_.health) {
@@ -2743,7 +2753,7 @@ void Play::ride(uint32_t input)
     arm();
     a.begin_tick();
     a.leave_trail(a.move(here_->scene.rock(), [&](uint8_t, uint32_t) { return direct(a, Player, demo_ ? demo_actions() : keys_.actions(input, a.result)); }, [&] { return use(); }, nullptr, {}, pusher(a)));
-    splash(a);
+    after_move(a);
     if (a.result & 0xc000000) hud_.react(Hud::Struck);
     fire(a, 1, -1);
     const bool lost = !a.health;

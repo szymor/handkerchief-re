@@ -250,6 +250,7 @@ private:
     void ride(uint32_t input);
     void throw_piece(int x, int y, int list = -1);
     void drive(Actor& a);
+    void after_move(Actor& a);
     void splash(const Actor& a);
     void smoke(const Actor& a, int mask, uint32_t look, uint32_t wet_look, int vy);
     void blow_up(const Actor& a, int pieces, int list, uint32_t blast = 0);  // `list`: as for shots, or -1
