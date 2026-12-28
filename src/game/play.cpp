@@ -102,7 +102,7 @@ constexpr Vehicle kVehicles[] = {
     {"CBossE", kFirstBossVehicle + 4 * 0xf8, {0x36, 0x36, 0x2a, 0xff, 0x2f}},
     {"CBossEE", kFirstBossVehicle + 5 * 0xf8, {0x36, 0x36, 0x2a, 0xff, 0x2f}}};
 constexpr int kRunnerHealth = 0x100000, kSentTicks = 150;
-constexpr uint32_t kRunnerBlast = 0x486668, kSentBlast = 0x486690;
+constexpr uint32_t kRunnerBlast = 0x486668, kSentBlast = 0x486690, kSkullBlast = kRunnerBlast;
 uint32_t runner_def(const Exe& exe, int world)  // 0x436e08: a colour for each world
 {
     const uint32_t color = exe.u32(0x489978 + 4 * uint32_t(std::clamp(world, 0, 9)));
@@ -138,7 +138,7 @@ constexpr uint32_t kWaitingMark = 0x46edf0, kNameArrow = 0x498e10, kBlinking = 0
 constexpr uint32_t kEmptyMark = 0x46ee00, kAlarmMark = 0x46ee10, kRainMark = 0x46ee40, kRainOnHead = 0x46ee30;
 constexpr uint32_t kGhostMark = 0x493340, kPausedTile = 0x8019;
 constexpr uint8_t kSpeechColor = 0xd6;
-constexpr uint32_t kUsualFollowers = 0x489928, kPriceByWorld = 0x489950, kPrizes = 0x4871b8, kMedal = 0x47fcc0, kGlucose = 0x47fac8, kServed = 0x4929f0,
+constexpr uint32_t kUsualFollowers = 0x489928, kPriceByWorld = 0x489950, kPrizes = 0x4871b8, kSkull = 0x47fcc0, kGlucose = 0x47fac8, kServed = 0x4929f0,
                    kFrostSmoke = 0x492a68, kHeatSmoke = 0x492a40, kPoisonSmoke = 0x492978, kPoisonSmokeInRain = 0x4929a0, kSplash = 0x491c58, kDropSplash = 0x491cd0, kDigits = 0x8000;
 constexpr int kLabelTicks = 100;
 constexpr uint32_t kKeysByWorld = 0x489900, kDecorated = 0x492ef0, kPromoted = 0x492f08;
@@ -218,7 +218,7 @@ Play::Play(Assets& assets, Machine& machine, SoundQueue& sounds, const std::stri
     player_.status |= 1;
     player_.health = player_.max_health / 2;  // 0x43a647
     item_flight_ = item_flight(assets.exe);
-    medal_flight_ = item_flight(assets.exe, 0x47fdb8);
+    skull_flight_ = item_flight(assets.exe, 0x47fdb8);
     if (demo) {
         start_demo();
         return;
@@ -1887,7 +1887,7 @@ void Play::update_vending(const Object& machine, Scene::Sale& sale)  // 0x44a119
                 uint32_t goods = v->item, extra = 0;
                 const Weapon* extra_flight = &item_flight_;
                 if (v->kind == Scene::Vending::Goods && later_world && !(random() & 7))
-                    extra = kMedal, extra_flight = &medal_flight_;
+                    extra = kSkull, extra_flight = &skull_flight_;
                 else if (v->kind == Scene::Vending::Lottery)
                     goods = exe.u32(kPrizes + 4 * uint32_t(random() & 7));
                 else if (v->kind == Scene::Vending::Glucose && later_world && !(random() & 7))
@@ -1909,6 +1909,13 @@ void Play::update_items()
     std::erase_if(items_, [&](Item& i) {
         if (!i.fly(here_->scene.rock(), wind())) return true;
         if (i.takeable() && !rider_ && player_.touches(i.ball.body.rect())) {  // 0x439af8; followers take nothing
+            if (i.def.kind == ItemDef::Skull) {  // no pick-up sound
+                Shot burst;
+                burst.weapon = armoury_.blast(kSkullBlast);
+                loose_blasts_.emplace_back(motions_, burst, i.ball.body.x, i.ball.body.y);
+                loose_blasts_.back().side = machine_.level_random() & 1;
+                return true;
+            }
             take(i.def, i.amount());
             sound_at(i.def.take_sound, i.ball.body.x, i.ball.body.y, 0, any_pitch());
             return true;
@@ -2620,17 +2627,18 @@ void Play::tick(uint32_t input)  // 0x424c01
     update_traps();
     // The scene stands last in every level that has one.
     for (Farce& f : here_->farces) update_farce(f);
+    update_items();
+    update_vehicles();
+    update_waiting();
+    update_props();
+    update_wrecks();
+    // Whatever all of these set off has its first tick at once (0x4232e4).
     update_effects();
     std::erase_if(loose_blasts_, [&](Blast& b) {  // 0x416f82
         burn(b, b.weapon->blast_at != 4, b.weapon->blast_at != 2);
         return !b.update(motions_);
     });
     update_shots(-1);
-    update_items();
-    update_vehicles();
-    update_waiting();
-    update_props();
-    update_wrecks();
     splash_drops();
     for (int list : {0, 1}) {
         update_bodies(list);

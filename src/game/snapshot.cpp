@@ -285,7 +285,7 @@ void same_size(A& a, T& list, F each)
 
 void SaveWriter::weapon(const Weapon*& w)
 {
-    const int kind = !w ? 0 : w == &play_.item_flight_ ? 3 : w == &play_.medal_flight_ ? 4 : w->only_blast ? 2 : 1;
+    const int kind = !w ? 0 : w == &play_.item_flight_ ? 3 : w == &play_.skull_flight_ ? 4 : w->only_blast ? 2 : 1;
     if (kind && kind < 3 && !w->va) throw FormatError("a weapon that cannot be saved");
     byte(uint8_t(kind));
     if (kind == 1 || kind == 2) word(w->va);
@@ -298,7 +298,7 @@ void SaveReader::weapon(const Weapon*& w)
     case 1: w = play_.armoury_.get(word()); break;
     case 2: w = play_.armoury_.blast(word()); break;
     case 3: w = &play_.item_flight_; break;
-    case 4: w = &play_.medal_flight_; break;
+    case 4: w = &play_.skull_flight_; break;
     default: throw FormatError("damaged saved game");
     }
 }

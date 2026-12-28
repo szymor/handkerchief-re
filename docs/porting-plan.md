@@ -12,7 +12,7 @@ and how we know a step is finished. Tick items off as they are done.
 1. **The binary is the source of truth.** Every constant, rule and behaviour
    comes from `HDKWIN.exe` or its data files, with the address recorded in
    `findings.md` or next to the code. Footage only helps with orientation and
-   spotting mistakes. Mark anything untraced as `UNVERIFIED`.
+   spotting mistakes.
 2. **No game data in git.** That covers the originals and anything extracted
    from them: sprites, sounds, decoded levels, screenshots, captures. Players
    supply their own copy. Ignore an output folder before generating into it.
@@ -64,7 +64,7 @@ and how we know a step is finished. Tick items off as they are done.
 - [x] `VISTA`, `STAGE`, `FRONT`
 - [x] `GIMK`, `EXIT`, `ITEM`, `ENEMY`, `OUT`, `FLUG`
 - [x] Save files (`User/*.HDK`): structure, switches and level state
-- [x] Save files: `objects` records with live actors (done in milestone 5)
+- [x] Save files: `objects` records with live actors
 - [x] SDL3 viewer that draws and scrolls any level
 
 **Done when** all 98 levels parse with no unexplained bytes, and level `a0`
@@ -82,12 +82,8 @@ drawn by the viewer matches the original.
 Checked: on X11, on a bare console in a virtual machine (KMSDRM, keyboard and a
 virtual gamepad), and headless. Not checked: real gamepads, real console hardware.
 
-Left for later milestones, on purpose:
-- Continue and Network act as if cancelled until their screens exist.
-- The font is drawn for this project, with the widths of MS Sans Serif, which cannot be shipped.
-
-Run it with `build/hdk GAME_DIR`; `build/hdk --help` lists the options. On a bare
-console the user must be allowed to read `/dev/input` (group `input`).
+The font is drawn for this project, with the widths of MS Sans Serif, which cannot be shipped.
+On a bare console the user must be allowed to read `/dev/input` (group `input`).
 
 ### 4. One playable level (`a0`)
 This is the main risk check: can we match the original's movement and enemies?
@@ -101,16 +97,10 @@ This is the main risk check: can we match the original's movement and enemies?
 - [x] Signs, speech balloons and the pause key
 - [x] Opening scene of a new game
 - [x] Compare player and camera positions tick by tick with the original
-- [x] The same comparison for enemies and projectiles (those ported so far)
+- [x] The same comparison for enemies and projectiles
 
 **Done when** `a0` can be completed, and a recorded input sequence gives the same
 player positions as the original, or each difference is explained.
-
-So far New Game opens `a0` with the player, the pistol soldiers, the gunner
-and the bombers. The dead leave coins, doors and exits work, and levels remember
-who died. `Master0` calls the ghosts, and up to five followers join the player.
-After the player's death the game goes back to the logos. The title's squad runs and
-fights. Everything else in the other levels came with milestone 5.
 
 ### 5. Full single-player game
 - [x] All eleven soldiers, enemy squads and every way enemies behave
@@ -120,10 +110,8 @@ fights. Everything else in the other levels came with milestone 5.
 - [x] Airships, forts and the like (`CZeppelin`), billboards, small soldiers (`CChibi`) and
   the volunteers (`CZSuprier`, `CZChicken`, `CKeyMan0`)
 - [x] Remaining special enemies (`CStepLR`, `CCntner1`) and the bosses
-- [x] Remaining scenes, key holes, lamps, save boxes (their menu is part of the next line)
-  and shops (the vending machines)
-- [x] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`).
-  Choosing one's own keys belongs to milestone 6
+- [x] Remaining scenes, key holes, lamps and save boxes
+- [x] Level order, all menus, saving, loading and the ending (with the money box in `J0_A`)
 - [x] Reading the original's save files (for comparisons only, not offered in the game)
 
 **Done when** the game can be finished from New Game to the ending.
@@ -137,20 +125,19 @@ fights. Everything else in the other levels came with milestone 5.
 
 ### Later
 - Handheld port: choose the device, then settle memory, screen size and controls
-- Network play, if wanted
+- Network play, if wanted. How the original did it is in [findings.md](findings.md#network-game)
 
 ## Risks
 
 | Risk | Response |
 |---|---|
-| Movement or enemy behaviour differs subtly | Milestone 4 compares against the original early, on one level |
-| Random numbers drift because one use is missed | Record every use of the table and compare its index each tick. Presenting a frame also moves the index |
-| Behaviour depends on frame-skip or slow PCs | Traced: skipping only drops drawing, but fewer drawn frames change the random index |
+| Movement or enemy behaviour differs subtly | Recordings of the original are compared tick by tick, in every kind of level |
+| Random numbers drift because one use is missed | Every use is recorded and compared with the original. Presenting a frame also moves the index, so skipped frames matter |
 | Sprites are too small on a handheld | Camera and HUD are kept separate from game logic |
 
 ## Open decisions
 
-- **Network play:** needed or not? Assumed to be out of scope until decided.
+- **Network play:** needed or not? Out of scope until decided. DirectPlay needs a replacement.
 - **Release:** personal or public? Public needs a licence for our code and a
   name that does not cause trademark problems.
 - **Handheld:** which device? Deliberately postponed.

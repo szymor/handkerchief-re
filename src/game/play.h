@@ -353,7 +353,7 @@ private:
     KeyControl keys_;
     Hud hud_;
     Weapon item_flight_;
-    Weapon medal_flight_;  // the same, but it lies longer
+    Weapon skull_flight_;  // the same, but it lies longer
     RainLayer rain_front_, rain_back_;
     std::vector<Item> items_;
     std::vector<Shot> shots_[2];  // the enemies', the player's

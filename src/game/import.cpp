@@ -9,8 +9,8 @@ namespace {
 
 // Lists of names in HDKWIN.exe.
 constexpr uint32_t kDefinitions = 0x484010, kSequences = 0x47c6e8, kWeapons = 0x482ed0, kItems = 0x47fcd8;
-constexpr uint32_t kMedal = 0x47fcc0;
-constexpr uint32_t kLooseBlasts[] = {0x486500, 0x486668, 0x486690};  // of lamps and small soldiers
+constexpr uint32_t kSkull = 0x47fcc0;
+constexpr uint32_t kLooseBlasts[] = {0x486500, 0x486668, 0x486690};  // of lamps, small soldiers and skulls
 constexpr int kLongestSequence = 256;
 
 [[noreturn]] void damaged(const std::string& what) { throw FormatError("damaged saved game: " + what); }
@@ -469,7 +469,7 @@ void Import::item(const SavedObject& o)
 {
     if (o.cls != "CItem") damaged("item");
     const uint32_t def = address(p_.assets_.exe, kItems, o.str("def"));
-    Item i(load_item(p_.assets_.exe, def), def == kMedal ? p_.medal_flight_ : p_.item_flight_, Body{o.x, o.y, 16, 16, -8, -8}, 1, 0, 0, p_.machine_);
+    Item i(load_item(p_.assets_.exe, def), def == kSkull ? p_.skull_flight_ : p_.item_flight_, Body{o.x, o.y, 16, 16, -8, -8}, 1, 0, 0, p_.machine_);
     Shot& b = i.ball;
     b.fraction_x = o.get("fraction_x"), b.fraction_y = o.get("fraction_y");
     b.vx = o.get("vx"), b.vy = o.get("vy");

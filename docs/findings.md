@@ -28,7 +28,7 @@ SHA-256: `da76ca668b49d0754379416a6f4eb324eb1126b4cb079bfb4d93f4e2dbcdc08d`
 | Target rate is 25 frames per second | `0x19` passed to the limiter constructor (`0x421dcc`) at `0x421f94` and `0x453b80`, its only two callers |
 | Frame period is `1000 / rate` ms (40 ms), measured with `GetTickCount` | `0x421e7f` |
 | Limiter busy-waits, then adapts a frame-skip factor when running late | `0x421ec3` |
-| Only the network game lowers the target to 18 when it stays behind | `0x452e6a`, which works on the network session object `0x4ad228` |
+| Only the network game lowers the target to 18 when it stays behind | `0x452e6a` |
 
 ### Random numbers
 A 256-byte table at `0x47b148` holds each value 0..255 once. A one-byte index
@@ -37,15 +37,13 @@ The index is changed elsewhere too (`0x40daa1`), so matching the original
 means matching every consumer.
 
 ### Program flow
-Paths below are single-player unless stated.
-
 | Step | Address |
 |---|---|
 | Start-up: window, bitmaps, sprite tables | `0x451629` |
 | Outer loop: title, menu, game | `0x451399` |
 | Single-player loop | `0x455081` |
 | One frame | `0x454908` |
-| Network frame | `0x452e6a` |
+| Network game: loop and frame, see [Network game](#network-game) | `0x45353a`, `0x452e6a` |
 
 Each pass of the loop does this:
 
@@ -61,8 +59,7 @@ Each pass of the loop does this:
    not do this, so exact replay depends on how many frames were drawn.
 
 Drawing is painter's order, back to front: sky, `VISTA`, `STAGE`, objects,
-`FRONT` (`0x42309e`). `VISTA` scrolls horizontally at about two thirds of camera
-speed; the sky's vertical movement is one eighth.
+`FRONT` (`0x42309e`). Details are under [Drawing a level](#drawing-a-level).
 
 ### Classes and objects
 - 151 classes have a `{name, object size}` record; see [class-map.md](class-map.md).
@@ -79,7 +76,7 @@ speed; the sky's vertical movement is one eighth.
 - A tile number holds the index in bits 0-14, transparency in bit 15 and the
   sheet in bits 26-29 (`0x408c75`).
 - Sheets 0-10: SYS00, MPE00, MAPa0, MAPb0, EFF00, CHRa0, CHRb0, CHRc0, CHRd0,
-  CHRd0 again, CON00.
+  CHRd0 again but mirrored when loaded (flag 0x10 at `0x4518b8`), CON00.
 - A frame is a zero-terminated list of `{tile, dx, dy}` (`0x40953c`).
 - An animation is a list of `{frame, duration}`. 184 named ones are listed at
   `0x47c81c`. All 717 tile references in them are valid.
@@ -106,7 +103,8 @@ latch a new press of bits 0-13. A latch stays set until the key is released
   It allows the same key twice. Reset restores all of it (`0x414d49`).
 - With "Move Down to Crouch" off, only the crouch key changes the posture. With "Move Up to Jump"
   off, up still climbs and enters.
-- Menus never use the chosen keys (`0x411690`, `0x4114f9`).
+- Menus never use the chosen keys (`0x4114f9`): Enter, Space, Shift, Ctrl, Z, X and C all
+  confirm (`0x411690`).
 - The original keeps the choice in each saved game (`0x414d79`). The port has one file for it,
   `controls.cfg` beside its saved games, and ignores the choice in the original's.
 - The port's window (`src/game/controls.cpp`) stands in the title menu where the original has
@@ -241,8 +239,8 @@ that world is cleared (`0x440da9`). `FLUG` flag bit 0 sets the weather from bit 
 and bit 4 sets the wind from bit 5 (`0x440e9e`).
 
 ### Drawing a level
-Order (`0x424af8`, `0x42309e`): sky, `VISTA`, `STAGE`, `GIMK`, `EXIT`,
-`ITEM`, characters and effects, `FRONT`.
+Within the order given above, `GIMK`, `EXIT`, `ITEM`, then characters and effects stand
+between `STAGE` and `FRONT` (`0x424af8`, `0x42309e`).
 
 - Sky number is entry `time * 2 + weather` of {0,1,2,2,3,3,4,4}. World J always
   uses time 3, which gives sky 4 with its separate moon (`0x42610a`).
@@ -309,14 +307,9 @@ load with everybody in the right place. Not compared: a save with small soldiers
     build/hdkview GAME_DIR a0            level viewer; run without arguments for keys
     build/hdktrace GAME_DIR a0 LOG       compare movement with a log of the original
 
-## Seen in footage, not yet traced
-- Start-up order: XSIV Games, Opus, ASK, then the title screen
-- Title menu: New Game, Continue, Network, Exit
-- A new game opens with the "Territory 'Gold Fish'" card
-- The player starts with 1000 money and a pistol
-
 ### Start-up logos and title screen
-Outer loop `0x451399`: logos, title, then the game, and round again.
+The outer loop (`0x451399`) runs logos, title and game, and round again, with a black second
+between them.
 
 - Logos (`0x4540c2`): XSIV, OPUS, ASK with sounds 0x61, 0x5e, 0x60. Any confirm
   button skips all of them. Fades are 16 per frame and the hold is 110 frames;
@@ -335,9 +328,8 @@ Outer loop `0x451399`: logos, title, then the game, and round again.
 - The camera keeps the squad inside x 300-400, y 246-338 (`0x4565aa`).
 - The title fades in by 16 and out by 32 per frame. Music is sound 0x63, looped,
   and fades by 4 dB per 40 ms.
-- Menu: tile frame at 220,342, 200x104 (`0x4142aa`); four entries 20 pixels
-  apart (`0x413824`); sounds 0x3f for moving, 0x4e for confirming. In menus Enter,
-  Space, Shift, Ctrl, Z, X and C all confirm (`0x411690`).
+- Menu: tile frame at 220,342, 200x104 (`0x4142aa`); New Game, Continue, Network
+  and Exit, 20 pixels apart (`0x413824`); sounds 0x3f for moving, 0x4e for confirming.
 - The copyright text is string resource 4, drawn by Windows in MS Sans Serif,
   palette colour 0xd3 with a one-pixel 0x8f edge (`0x410b49`).
 - All such text (`0x410900`) asks for a cell height of 12 or 14, for which Windows has the bitmap
@@ -353,8 +345,8 @@ frames; the other frame moved twice as far, which is the frame-skip.
 Six title recordings (`HDK_TITLE`, `HDK_RANDOM` in `tools/oracle`), one for each kind of
 squad and both starting points, were compared with the port using the recorded random
 position. Player, followers, ammunition, shots, camera and random position are the same
-for all 299 ticks of the four short ones. The two long ones agree up to tick 497, where
-shots of a soldier in a robot hit the squad; the port has no robots yet.
+for all 299 ticks of the four short ones. The two long ones agree as
+well since the port has vehicles.
 
 ### Characters and movement
 Movement is one function, `0x419c4f`, called from the character update `0x418e47`.
@@ -362,23 +354,21 @@ The port is `Actor::move`; field offsets are in `src/game/actor.h`.
 
 - Input (`0x414c2a`): 14 held bits, and 14 "pressed just now" bits above them.
   `CCtrlKey` (`0x41f2e5`) turns up into jump and makes down toggle crouching.
-- The player has two definitions with the same movement: `0x480608` at the start and
-  `0x480510` after the first `Master0` item (`0x43a8b7`). It starts with half its
-  health (`0x43a647`). The definition gives: 8 pixels per tick, may step 8 pixels
-  up or down, box -12,-31 to 12,1. A jump first lifts the body 8 pixels, then
-  starts at -8.03 and gains 1.5 pixels per tick, until it reaches the jump speed.
+- The player has two definitions with the same movement: `0x480608` at the start and `0x480510`
+  after the first `Master0` item (`0x43a8b7`); field +0x134 is 1 **without** that item. It starts
+  with half its health (`0x43a647`) and 1000 money (`0x42e5f7`). The definition gives: 8 pixels per
+  tick, may step 8 pixels up or down, box -12,-31 to 12,1. A jump first lifts the body 8 pixels,
+  then starts at -8.03 and gains 1.5 pixels per tick, until it reaches the jump speed.
 - Water halves the speed. "Under water" means the upper half of the body is wet.
 - A character stuck in the ground looks up to 32 pixels sideways for a free
   place. If it would still have to rise more than its own height, it dies.
-- Cell bits: 1 solid, 2, 4 and 8 thin floors, 0x10 ladder, 0x20 water, 0x40 and
-  0x80 vehicles. Ponds (`0x42d506`) and moving ground (`0x40c38b`) write into the grid.
 - Animation: a set at `0x4ad240` and up gives a sequence for pose, variant, slope
   and direction (`0x45b70a`, `0x45b95a`); one step is taken per tick (`0x4158b6`).
 - Camera (`0x411c60`): the player's box stays inside x 270-370, y 168-256 on the
   screen. The picture is 640x320, 32 pixels from the top.
-- Effects shake or lead the camera through `0x411d9d` (not ported yet).
+- `0x411d9d` leads the camera towards a place, such as the money box. Shaking is under Scenes.
 - When the player dies, the game ends 250 ticks later, or after 25 with a button
-  (`0x454908`); it goes on with the logos after two seconds. The picture is grey meanwhile.
+  (`0x454908`). The picture is grey meanwhile.
 
 **Comparing with the original.** `tools/oracle` runs the original under Wine with
 scripted input, one tick per frame, and logs the player object after every tick.
@@ -389,7 +379,7 @@ in another level (`HDK_LEVEL`).
 
 Items, doors and exits were compared the same way: two doors, the exit from `a0` to
 `a0_a`, the `PowerUp0` and the `Master0` item (960 ticks of position, animation, money,
-camera). They agree except for 19 ticks after an enemy, which the replay does not
+camera). They agree except for 19 ticks after an enemy, which that replay did not
 line up, hit the player. In four drops (249 item ticks) one value differs once: the
 stored floor height of a coin from a soldier killed while falling. The HUD of a still
 picture is identical in every pixel.
@@ -401,15 +391,15 @@ picture is identical in every pixel.
 | Ladder at the left end of the level | 499 | 0 |
 
 The seven recordings also match when the port runs alone from the first tick.
-The camera matches in 3192 frames. Two kinds of difference are left:
+The camera matches in 3192 frames. Two notes:
 
-- These runs start after the opening scene, which has its own check below.
+- These runs start after the opening scene, which is checked under Scenes.
 - In one test the rig put the player inside solid ground. Both versions kill the
   player at the same place, but the recorded state and last floor height differ.
   The original's "cannot die" switch, used for the test, may play a part.
 
-Not covered: moving ground, vehicles, being stunned, poisoned or slowed, and
-other characters. The player's picture was checked by eye only.
+**Pools of every kind** were entered and left in nine recordings (`D1`, `I1`, `F0`, `C2`, `D0_I`,
+`b0_e` and others), with cold, heat and poison. The player agrees in all of them until it dies.
 
 ### Weapons, damage and enemies
 **Weapon definitions** (`0x481498` player's pistol, `0x481590` soldier, `0x481780`
@@ -457,8 +447,9 @@ centred between grenade and target.
   (+0x48, `0x428cf6`). A bounce also leaves an effect (+0x28, `0x42845d`). Pieces of
   destroyed houses follow the same rules and fly up to both sides alike.
 
-**The dead stay** (`0x4254d2`): the last 31 enemies and 15 of the player's side keep
-falling and are drawn behind everyone. Ghosts leave only a rising soul (`0x4932e0`).
+**The dead stay** (`0x4254d2`): the last 32 enemies and 16 of the player's side keep
+falling and are drawn behind everyone. Whoever drops out of the list falls silent, and followers
+pushed out never leave their items. Ghosts leave only a rising soul (`0x4932e0`).
 
 **Wind and rain change with time** (`0x4407a4`). Wind strength runs 0 1 2 1 0 1 2 1,
 to the left in the first half and to the right in the second. Each step lasts up to
@@ -519,9 +510,8 @@ projectiles and explosions.
 
 - The other four recordings were made with an immune player, so their health was
   not compared.
-- Never seen in a recording: poison, cold, and explosions hurting enemies.
 - Checked by eye only: flashes, smoke, the halo, and how sounds are placed.
-- For the game running freely instead of tick by tick, see the next section.
+- For the game running freely instead of tick by tick, see The squad.
 
 **Harm from rain** (`0x419324`): under the open sky it costs 512 health units per tick in
 light rain and 1024 in heavy rain, times 2 or 4 with the wind (table `0x46e2a8`; 65536
@@ -558,30 +548,30 @@ Balloons of one sign and one ghost were compared for 344 ticks: place, time, col
 height agree. The ghost's was one tile wider in the port until it got letters of the right widths.
 
 ### The squad
-Up to five soldiers and ghosts follow the player; volunteers may join until there are 15 (`0x425261`). They sit in the player's own list of
-children, so each function runs for the player and then for each follower (`0x4196af`).
+Up to five soldiers and ghosts follow the player; volunteers may join until there are 15
+(`0x425261`). They sit in the player's own list of children, so each function runs for the player
+and then for each follower (`0x4196af`).
 
-- **Following** (`0x418e47`): everyone keeps a ring of 10 footsteps {x, y, jumped,
-  pose, facing} at +0xdc. Each follower walks to the oldest step of the one before it,
-  not of the player. +0xe0 is how many steps it stays behind (definition +0x14: on
-  land, in water, on a ladder), +0xe4 and +0xe8 the write and read position. When the
-  one ahead stops, the row closes up to definition +0x20 steps (+0xec, +0xf0). A new
-  character starts as if it had stood still for a while (`0x417f6c`).
-  On a floor that can be dropped through, a follower only drops if the step is at least twice as far
-  below as it is away. Otherwise it just follows the ground, also when the step is higher. Other floor under the same feet makes
-  no difference (`0x41a3b2`), unlike for the leader. **Check:** `E0`, where a slope meets such a floor: 16,608
-  follower ticks, no difference.
+- **Following** (`0x418e47`): everyone keeps a ring of 10 footsteps {x, y, jumped, pose, facing} at
+  +0xdc. Each follower walks to the oldest step of the one before it, not of the player. +0xe0 is
+  how many steps it stays behind (definition +0x14: on land, in water, on a ladder), +0xe4 and +0xe8
+  the write and read position. When the one ahead stops, the row closes up to definition +0x20 steps
+  (+0xec, +0xf0). A new character starts as if it had stood still for a while (`0x417f6c`). On a
+  floor that can be dropped through, a follower only drops if the step is at least twice as far
+  below as it is away. Otherwise it just follows the ground, also when the step is higher. Other
+  floor under the same feet makes no difference (`0x41a3b2`), unlike for the leader. **Check:**
+  `E0`, where a slope meets such a floor: 16,608 follower ticks, no difference.
 - **Joining:** touching a waiting soldier (`0x4251a2`) or a ghost. The first `Master0`
   item sets the switch `nurse` to 2: ghosts appear, and a rock (`CEarthRock`, `0x42c015`)
   vanishes. A ghost stays for 749 ticks (`0x4394bd`).
 - **Bombs that turn enemies** (`0x482590`, fully charged `0x48260c`): holding the key
   charges 0x20000 per tick up to 0x140000. A soldier that is hit joins at once if there
   is room, else it waits 125 ticks and then becomes an enemy again.
-- **Weapons:** the first follower lends its weapon and ammunition (`0x41e631`,
-  `0x41e67f`). The stronger soldiers (definition +0xb8 bit 17) also fire themselves when
-  the one ahead of them did, a few steps later (`0x42fe43`); fully or partly charged bombs
-  are not copied. A laser goes on through people (kind bit 16, `0x428526`). The swap key sends it to the end of the row (`0x41d7d2`), where it
-  walks on from the place where it stood.
+- **Weapons:** the first follower lends its weapon and ammunition (`0x41e631`, `0x41e67f`). The
+  stronger soldiers (definition +0xb8 bit 17) also fire themselves when the one ahead of them did, a
+  few steps later (`0x42fe43`); fully or partly charged bombs are not copied. A laser goes on
+  through people (kind bit 16, `0x428526`). The swap key sends it to the end of the row
+  (`0x41d7d2`), where it walks on from the place where it stood.
 - **Harm** goes to the last follower (`0x41cfaa`). A pond hurts the group once per tick:
   the first one hurt sets +0x10c bit 0x20000, which the others copy from their leader.
 - **Items:** only the player can touch them. Health and ammunition then go down the row;
@@ -604,14 +594,16 @@ to run with only the recorded keys and random position:
   enemies, and the followers' ammunition. Of items, waiting soldiers and shots it
   compares only the number.
 - A ghost taken through two exits matched as well.
-- The squads had ghosts, gunners and a bomber. No soldier ever had to wait for room, so
-  waiting and turning back come from the code alone.
+- The squads had ghosts, gunners and a bomber.
+- Nine more recordings of nurses, hens and other followers under water, on ladders and thin floors,
+  crouching and jumping (`E1_A`, `D1_A`, `a1`; 10,498 comparisons) agree too.
 
 ### Items
 - An item is {frame, frame at rest, kind, amount, bounce sound, pick-up sound}; the
-  names are in the list at `0x47fcd8`. Kinds: 0 health, 1-6 weapons and ammunition,
-  8 money, 9 more maximum health, 10 shield, 11 `Master0`, 12 and 13 health with heat
-  or cold, 14 a bomb.
+  names are in the list at `0x47fcd8`. Kinds: 0 health, 1-5 ammunition, 6 medals for followers,
+  7 the badge of the network game, 8 money, 9 more maximum health, 10 shield, 11 `Master0`,
+  12 and 13 health with heat or cold, 14 a skull (`Dokuro0`). When the player touches
+  it, it blows up without the pick-up sound (`0x439af8`, explosion `0x486668`) and hurts in that tick.
 - The dead leave items (`0x41eb66`): definition +0xe0 is the number of coins (negative:
   bags), +0xdc another item. They fly like projectiles, with the ball definition
   `0x47fd90` and speeds at `0x47fe08`. The slope and the additions to both speeds are
@@ -621,12 +613,16 @@ to run with only the recorded keys and random position:
   (`0x439af8`).
 - Placed items (`CGimkItem`) are 16x16 boxes centred on their position and are taken
   like doors are used, before the player moves.
-- Farce scenes take random numbers every tick, before the enemies. Where they are not
-  ported yet the random position differs from the original's.
 
 Medals (`Medal0`, `Medal1`, kind 6) are for the followers (`0x43aee7`). An ordinary one takes up
 to five. Each is worth 10 more in the Trade In and 16 more shots, and the fifth makes a
 stronger soldier of it (`0x43b2fd`, `0x43b793`), who keeps health and ammunition.
+
+**Order of a tick** (`0x4232e4`): scenery, items, empty vehicles, waiting soldiers, props, effects
+and explosions that belong to nobody, then the dead, shots and characters of both sides. So
+whatever an item or a trap sets off has its first tick at once.
+**Check:** in `C0_A` the player bought ammunition again and again and touched a skull; the
+player agrees in every tick, also when the skull kills.
 
 ### Vending machines (`CVending`)
 - A definition (list `0x487160`) is {type, price, item, picture, lit picture, label}. Its
@@ -635,7 +631,7 @@ stronger soldier of it (`0x43b2fd`, `0x43b793`), who keeps health and ammunition
 - Standing there shows the label for 99 ticks. The switch key buys (`0x44a3f1`): the price
   rises from the machine, the light turns red, and 12 ticks later (`0x44a119`) everything
   bought meanwhile drops out. Without enough money only sound 0x3c plays.
-- Type 0 sells its item, from world `c` on with a medal one time in eight; type 1 one of
+- Type 0 sells its item, from world `c` on with a skull (`0x47fcc0`) one time in eight; type 1 one of
   eight prizes (`0x4871b8`); type 3 health, from world `c` on with more health one time in
   eight; type 2 works the traps that belong to it (`0x449356`).
 - Machines, traps and airships act in the order in which they stand in the level, which decides
@@ -677,11 +673,6 @@ and for 1,700 with random keys after the scene and the bosses beaten. Player, en
 followers, shots and level random position agree. The camera differs only while it shakes, since
 the recorder reads it before the shaking is added. Left is the other random position.
 
-**Vehicles:** the rider is kept at +0x114 and not drawn. Getting out (`0x43343a`) puts it
-at the vehicle's place and the vehicle into its own list; getting in (action 0x2000000,
-`0x432c96`) needs the two to overlap. It hops by a table of 16 steps (`0x433190`).
-Sheet 9 is sheet 8 mirrored when loaded (flag 0x10 at `0x4518b8`). More under Vehicles.
-
 **Check:** seven recordings of a new game, one with random keys pressed, were compared
 from the first tick for 607 to 899 ticks: player, enemies, vehicle, boss, camera,
 random position, balloons and the number of shots all agree. The second random source
@@ -690,14 +681,16 @@ random position, balloons and the number of shots all agree. The second random s
 ### Vehicles
 - One class, eight definitions (robot, jumper, tank, car, plane, submarine, two gun posts)
   and the boss's. Update `0x432db6`, hit `0x43343a`, end `0x43360f`, HUD `0x433bd6`.
-- **Boarding** (`0x432c96`) happens inside the movement step (`0x419c4f`), before doors.
+- The rider is kept at +0x114 and not drawn. A jumper hops by a table of 16 steps (`0x433190`).
+- **Boarding** (`0x432c96`, action 0x2000000) needs the two to overlap and happens inside the
+  movement step (`0x419c4f`), before doors.
   It ends the move with result 0x1400049; poison, cold and the shooting counters are
   cleared, and whoever gets in is turned to the left (message 0xf). The next press gets the
-  player out one tick later, 4 pixels higher.
+  player out one tick later (`0x43343a`), 4 pixels higher, and the vehicle into its own list.
 - Boarding ends the shield for good (message 0xf, `0x42ee30`). On foot it counts down in `0x42eb46`
   with sound 0x53 as a loop.
 - **Followers board one by one:** the vehicle becomes the head of the row. The one right behind
-  it gets in when it touches it (`0x419c4f` calls `0x432c96`, sound 0x50) and becomes a child of
+  it gets in when it touches it (`0x419c4f` calls `0x432c96`) and becomes a child of
   the rider; then it is the next one's turn, in the same tick. Those still outside walk behind,
   are drawn, can be hit and have rows in the panel. They stay behind if the player gets out first.
   Only those inside lend a weapon, count as crew and stand at the vehicle's place afterwards.
@@ -713,14 +706,14 @@ random position, balloons and the number of shots all agree. The second random s
 - A marker's follower count 0 means "as usual in this world" (table `0x489928`).
 
 **Check:** six recordings of the title's squad (299 to 899 ticks) and two of a player's ride (car
-and robot, 299 ticks each) agree. A jumper's ride agrees as well. Not recorded: plane, submarine and gun posts used
-by the player, and vehicles in rain. Six recordings (230 to 340 ticks) of a nurse, or a hen and a
-key man, who get into the player's vehicle, are left outside or follow it while it moves agree in
-every tick; the camera differs only because the recorder moves the player. The original
+and robot, 299 ticks each) agree. A jumper's ride agrees as well. Not recorded: plane, submarine and
+gun posts used by the player, and vehicles in rain. Six recordings (230 to 340 ticks) of a nurse, or
+a hen and a key man, who get into the player's vehicle, are left outside or follow it while it moves
+agree in every tick; the camera differs only because the recorder moves the player. The original
 itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 
 ### Switches, moving ground and water
-- **Global switches** are made at `0x43ffd8`, those of a level at `0x44cb0c` and `0x4415d0`.
+- **Global switches** are made at `0x43fd18`, those of a level at `0x44c721` and `0x4415d0`.
   Every switch has a value from 0 to 2. Some also have a height that slides towards the
   place that belongs to the value (`0x444eb2`). `rain`, `wind` and their relatives follow
   the weather.
@@ -752,7 +745,7 @@ itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 - Drawing somebody in the rain takes an app random number (`0x42da6d`), and so does each
   piece of open water in heavy rain (`0x42d00a`).
 
-### Small rules found on the way
+### Small rules
 - A shot that goes through something makes its sound only at the first touch (+0x68,
   bits 8 and 9).
 - Whoever has no bombs, on foot or driving, gets those of the first follower if that is a
@@ -760,15 +753,27 @@ itself crashes when started directly in `b0_h`, `C0_F` or `D0_B` (`0x45717d`).
 - Whoever mans a gun post always stands guard; the higher kind also looks up every 64 ticks.
 - New soldiers' footsteps say "left" whichever way they look (`0x41d14e`), so their
   followers turn left at first.
+- Whoever turns counts his first tick of waiting at once, so 124 ticks remain (`0x42dbc1`).
+- Soldiers placed looking right show their first picture for its full time, those looking
+  left only for one tick (`0x41d1e8`).
+- Who is shot dead leaves a flash that rises (definition +0x44).
+- Weapon flag 0x40000000 fires three shots at once, 0x80000000 five, for one round (`0x41dc6e`).
+- Hitting somebody with definition flag 0x40000000 shows a second flash (`0x4290c1`).
+- A shot that passes a ruin counts as having touched something, so its next hit is silent.
+- A shot that has no effect on its target does not explode either.
+- Who climbs out of a vehicle fills the footsteps before turning (`0x41d14e`), so his followers
+  first look the old way.
+- A follower in the water stays at its leader's height when it cannot go down, if it is deep or
+  right under a ceiling (`0x41b041`).
+- The player rejoices over coins and the mask too, if he stands still.
 
-**Check:** the player was put next to switches, traps, lifts and ponds in 27 levels, and
-299 to 899 ticks were compared. In 17 recordings everything ported agrees: player, enemies,
-shots, camera and both random positions, also in heavy rain (two of 899 ticks). In one of
-them (`H1`) only the level random position differs, since airships use it. The camera
-stands up to 8 pixels off for a while after the player is put somewhere (up to 279 ticks),
-because the test moves the player at another point of the tick. The
-others were settled by the next section and by the scene in `b0`. The rain's look comes from the code; it was not compared with a
-captured picture.
+**Check:** the player was put next to switches, traps, lifts and ponds in 27 levels, and 299 to 899
+ticks were compared. In 17 recordings everything ported agrees: player, enemies, shots, camera and
+both random positions, also in heavy rain (two of 899 ticks). In one of them (`H1`) only the level
+random position differs, since airships use it. The camera stands up to 8 pixels off for a while
+after the player is put somewhere (up to 279 ticks), because the test moves the player at another
+point of the tick. The others were settled once airships and the scene in `b0` were ported. The
+rain's look comes from the code; it was not compared with a captured picture.
 
 ### Airships and forts (`CZeppelin`), billboards
 - One class for everything large that shoots and drops off soldiers: airships, forts,
@@ -805,20 +810,14 @@ captured picture.
 - A key man speaks when he joins, and again whenever he becomes the first in the row. As long
   as he waits he never turns into an enemy again (trait 0x100000).
 
-### More small rules
-- Whoever turns counts his first tick of waiting at once, so 124 ticks remain (`0x42dbc1`).
-- Soldiers placed looking right show their first picture for its full time, those looking
-  left only for one tick (`0x41d1e8`).
-- Who is shot dead leaves a flash that rises (definition +0x44).
-
 **Check:** 23 recordings (299 to 1199 ticks) agree in player, enemies, shots and items: eleven of
-the older ones, a jumper's ride, and new ones that meet each volunteer, shoot down a fort and
-shoot a billboard (one of them, `G1_A`, only up to its exit at tick 195). What is left are extra app random numbers in four of them, after many sounds
-at once or an explosion. In the first case the reason is probably that no copy of the footstep
-sound is free, so the original draws a new pitch every tick. Two older recordings (`C0_D`, `C0_C`)
-were useless, because the player had been put where he dies, and were made again elsewhere.
-Not recorded: sending off a small soldier (tried in the port only), and the
-last billboard of a level.
+the older ones, a jumper's ride, and new ones that meet each volunteer, shoot down a fort and shoot
+a billboard (one of them, `G1_A`, only up to its exit at tick 195). What is left are extra app
+random numbers in four of them, after many sounds at once or an explosion. In the first case the
+reason is probably that no copy of the footstep sound is free, so the original draws a new pitch
+every tick. Two older recordings (`C0_D`, `C0_C`) were useless, because the player had been put
+where he dies, and were made again elsewhere. Not recorded: sending off a small soldier (tried in
+the port only), and the last billboard of a level.
 
 ### Exits and entering a level
 - Right after the player's keys are read, the first usable thing at its position is
@@ -845,16 +844,17 @@ last billboard of a level.
   followers going through a door: 808 ticks, no difference.
 - Levels left behind keep the dead, empty vehicles, scenery and taken items. Weather goes on.
 - The living are not kept (`0x423e25`). Each mark only remembers whether its leader and its vehicle
-  are gone and how many followers are left (`0x446340`, +0x84 and +0x88), and places the rest
-  anew at the start when the player returns. Followers whose leader is gone do not come back; one
-  that took over from it does not either. Marks with bits 1 or 3 of the flags place
-  theirs only once, bit 2 is the same for the vehicle. All 27 marks of an empty vehicle have bit 2
-  (recorded in `a0_c` and `b1_a`: still one vehicle after coming back). **Check:** three levels (`D0_J`, `E0`, `D0_I`)
-  were left and entered again after leaders and followers had died, changed sides or got out
-  of vehicles: 400 ticks each, no difference.
+  are gone and how many followers are left (`0x446340`, +0x84 and +0x88), and places the rest anew
+  at the start when the player returns. Followers whose leader is gone do not come back; one that
+  took over from it does not either. Marks with bits 1 or 3 of the flags place theirs only once, bit
+  2 is the same for the vehicle. All 27 marks of an empty vehicle have bit 2 (recorded in `a0_c` and
+  `b1_a`: still one vehicle after coming back). **Check:** three levels (`D0_J`, `E0`, `D0_I`) were
+  left and entered again after leaders and followers had died, changed sides or got out of vehicles:
+  400 ticks each, no difference.
 - The first visit to each part of a world's day (`0x45525d`; the digit in the level's
   name) is announced: 75 ticks of black, 50 of them with the text, a jingle (0x5f or
-  0x5d), then music (0x68 or 0x65, none in some levels) and a fade from black (`0x43d4ff`).
+  0x5d), then music (0x68, 0x65 in part 1, none in some levels) and a fade from black (`0x43d4ff`).
+  Boss music is 0x62.
 
 ### Bosses, their vehicles, containers and steps
 - `CABoss` to `CFBoss` are at `0x47de90` + 0xf8 per boss, their vehicles `CBossA` to `CBossEE` at
@@ -877,21 +877,6 @@ last billboard of a level.
   `0x41ca5c`, `0x41d072`).
 - The panel's screen shows noise when a boss is hit (`0x42f3af`).
 
-### Rules found with the bosses
-- Weapon flag 0x40000000 fires three shots at once, 0x80000000 five, for one round (`0x41dc6e`).
-- Hitting somebody with definition flag 0x40000000 shows a second flash (`0x4290c1`).
-- A shot that passes a ruin counts as having touched something, so its next hit is silent.
-- A shot that has no effect on its target does not explode either.
-- Who climbs out of a vehicle fills the footsteps before turning (`0x41d14e`), so his followers
-  first look the old way.
-- A follower in the water stays at its leader's height when it cannot go down, if it is deep or
-  right under a ceiling (`0x41b041`).
-- At most 32 dead enemies and 16 dead friends are kept (`0x4254d2`). Followers pushed out of that
-  list never leave their items.
-- The player rejoices over coins and the mask too, if he stands still.
-- A sound plays at most `copies` times at once. A loop that finds no free copy, mostly footsteps,
-  tries again every tick with a new random pitch.
-
 **Check:** 27 boss recordings (14 of 400 ticks, 13 of 520 in which bosses, vehicles and squads are
 beaten at ticks 300 and 420) agree in the player, enemies, shots, items and level random numbers.
 The 13 also agree in the enemies' followers, which older recordings do not contain. In most of
@@ -903,18 +888,14 @@ Not compared with the original: the look of the screen flash, the panel's screen
 flash.
 
 ### The course of the game
-- The outer loop (`0x451399`): logos, title, game, logos, with a black second between them. The
-  demo returns to the logos after two seconds.
 - For each world the game keeps how far the player came (+0x7b: 4 once the boss is beaten, 5 when
-  everything is done) and whether the Trade In was shown (+0x70). A new part of a world is
-  announced for 75 ticks with a jingle (`0x45525d`). Part 1 has music 0x65; boss music is 0x62.
+  everything is done) and whether the Trade In was shown (+0x70).
 - Entering a new world shows the Trade In first (`0x4570b6`): the results of the whole game so far
   under the emblem of the world that is **left**, and the followers, who are sold one by one. That
   money does not count as earned. Closing it stops its music at once (`0x4571f1`); then the save
   menu opens, and the announcement has only its jingle.
 - Statistics are thirteen counters, among them ticks, saves, shots and hits.
 - In worlds A to D and in J the player loses Master again on arrival, unless switch `nurse` is set.
-  Field +0x134 of the player is 1 **without** it.
 
 ### Saving
 - The original's menus are Windows dialogs (`0x452200`, dialog 1500): ten places with rename and
@@ -951,8 +932,50 @@ state and picture. A cut-off or damaged file is refused with a message.
 and both random numbers in every tick. Screenshots of the original's ending and of a
 Trade In differ from the port only by the mouse pointer.
 
-Not compared with the original: the numbers in the Trade In when followers are sold, and what
-happens when the last billboard of a level falls.
+Not compared with the original: the numbers in the Trade In when followers are sold.
+
+### Network game
+Read from the code and the maps; no network game was run. The port has none.
+
+- One mode: up to four players, one per computer, all against all. The title's third entry opens a
+  DirectPlay window (dialog 1488, `0x45afab`) with a connection, a name and Host or Join, and creates
+  the session object at `0x4ad228`. If the host leaves, DirectPlay makes another player host.
+- **Lobby** (dialog 1496, `0x4503bf`): chat, a character for each player and the host's settings.
+  On Game Start (`0x4509d4`) nobody can join any more, a character that is taken twice or left open
+  is drawn at random, and the host picks a random byte that places the players.
+
+| Setting | Choices (`0x489378` on) |
+|---|---|
+| Character | Butterfly, Goldfish, Armadillo, Chameleon, Hummingbird, Lily |
+| Map | A to E |
+| Time | 1, 3, 5, 7, 10, 15, 20 or 30 minutes, or no limit |
+| Medals | 1, 3, 5, 7, 10, 15 or 30, or none |
+| Billboards | 4 to 8, or none |
+
+- **Maps:** each is four levels, `N0_x0` to `N0_x3`, joined by exits, with two billboards each. Everybody
+  starts in another level, at arrival point `1` or `2` (`0x452514`), with 2000 money (`0x439ec5`).
+- **Medals:** who dies leaves the item `Badge0` (kind 7), and who picks it up has one more (`0x43a486`).
+- **Billboards** (`CBillNet`, `0x442a75`): the last hit makes it the shooter's. While its owner lives
+  nobody can damage it; when the owner dies it is free again (`0x44284a`).
+- **Vending machines** (`CVendNet`, `0x44acb6`) belong to a billboard and work only while it has an
+  owner, who pays 110. The others pay 210, of which the owner gets 100. The picture and the goods
+  (`0x487288`) are chosen when the owner changes.
+- **Death** (`0x43a29f`) takes the followers. 250 ticks later (`0x43a0f1`) the player is back at one of the
+  two arrival points of a random level (`0x453910`).
+- **Enemies come back** 3000 ticks after their leader has gone. Marker flag 0x80 holds back their first
+  appearance by 1500 ticks, 0x40 by 3000, both by 4500 (`0x44611f`, `0x446464`, `0x445df3`).
+- **The end** (`0x453a23`): the time is up, or somebody has the medals or the billboards. Who reached a
+  target wins, else the best score: two points a medal, one a billboard (`0x453268`).
+- Saving and F4 do not work. Enter or Space opens the chat (dialog 1487), which also leaves the game.
+
+**Keeping in step:** every computer runs the whole game and only the keys are sent.
+- The players send their keys to the host. In every tick it stores one entry of four sets of keys
+  (`0x44f2b2`); a late player's last keys are used twice more, then none (`0x44efe9`).
+- The host sends each player all entries that one has not confirmed, up to 250 (`0x44f358`), so a lost
+  packet needs no repeat. Who falls further behind is dropped. The others run as many ticks as
+  they have entries for (`0x44f242`), and give up after 10 seconds without a packet.
+- Packets start with a type and a length: 1 chat, 2 ready to start, 3 the lobby's settings, 4 a player's keys,
+  5 the host's entries, 7 a measurement of the delay (`0x44fa84`).
 
 ### HUD
 - Built at `0x454261`. The bar above is sheet 10 tile 5; the panel is tiles 1, 2 and 4
@@ -978,13 +1001,15 @@ happens when the last billboard of a level falls.
 
 ### Sound
 - 105 sounds are listed at `0x4a5ba8` as {number, copies, name, flags}. `copies`
-  is how many can play at once; when all are busy a new one is dropped (`0x45cc88`).
+  is how many can play at once; when all are busy a new one is dropped (`0x45cc88`). A loop that
+  finds none free, mostly footsteps, tries again every tick with a new random pitch.
 - Files come from `Wav`, or `Wav/8bit` if missing there (`0x45c406`). All are PCM.
 - The title's demo is silent: every sound with a place goes through `0x42683a`, which refuses
   if the world's flags contain 0x10020, and the title's are 0x34 (`0x4555d1`).
 - Opening a window (`0x40f001`) does nothing to the sounds, so loops go on. The port pauses them, music
   included, while a window is open during a game: a deliberate difference.
-- Volume and pan are in 1/100 dB. A 40 ms timer runs the fades (`0x45c70b`).
+- Volume and pan are in 1/100 dB. A 40 ms timer runs the fades (`0x45c70b`), from 0 to -100 dB
+  whatever the volume: 17 steps at 6 dB, 25 at 4 dB. The sound keeps its copy until then.
 - Sounds with flag 2 (music, jingles) start two timer steps later in the original.
   The port starts them at once.
 - Volume and pan by distance from the player are at `0x426a11`.
@@ -1002,16 +1027,11 @@ happens when the last billboard of a level falls.
 - After the player's death the end of the music also silences every sound of the level, by flag
   0x10000 of the world (`0x4267ea`, called near `0x454e05`); only the jingle 0x5c is heard. Three
   recorded deaths confirm it. Where no music plays, the sounds go on.
-
-- A fade runs from 0 to -100 dB whatever the volume (`0x45c70b`), and the sound keeps its copy until then:
-  17 steps at 6 dB, 25 at 4 dB. A loop that finds no free copy (`0x45cc88`) tries again in every tick,
-  and draws a random pitch each time.
 - A leader who changes sides or gives somebody up still makes a step in that tick, because `0x42dbc1`
   goes on after `0x418e47`.
-- The list of the dead holds 32 (16 on the player's side). Whoever drops out of it falls silent (`0x4254d2`).
-- The loop of a gun ends in the movement function (`0x41b85c`), which everybody goes through: also an empty vehicle
-  whose driver left while firing, and the dead. A change of level destroys all characters (`0x423e25`), and each one
-  falls silent then (`0x418548`).
+- The loop of a gun ends in the movement function (`0x41b85c`), which everybody goes through: also
+  an empty vehicle whose driver left while firing, and the dead. A change of level destroys all
+  characters (`0x423e25`), and each one falls silent then (`0x418548`).
 
 **Check:** 21 recordings (400 to 1000 ticks) in which the original's calls of the sound functions were
 logged with volume, pan and pitch. Weather, boarding, hits and weapons agree. The rain in `b0` starts
