@@ -29,6 +29,8 @@ public:
     // Draws a tile without looking at its animation bits (0x408c75).
     void draw_tile(Canvas& canvas, uint32_t id, int x, int y) const;
     Rect16 tile_rect(uint32_t id) const;
+    // The most similar colour that is always there, on the title screen too.
+    uint8_t nearest(Color c) const;
 
     std::filesystem::path root;
     Exe exe;
@@ -37,9 +39,12 @@ public:
     Bitmap sky;
     std::vector<Rect16> sky_rects;
     Palette palette;
+    Bitmap metal;  // plain part of the HUD, for windows; it fits the present palette
 
 private:
     void set_colors(Bitmap& sheet, size_t first);
+    void color_metal();
+    std::vector<Color> metal_colors_;
 };
 
 enum Layer : unsigned { kSky = 1, kVista = 2, kStage = 4, kGimk = 8, kExit = 16, kItem = 32, kFront = 64, kAllLayers = 127 };

@@ -58,6 +58,7 @@ public:
 private:
     enum Action { Go, Rename, Delete, Cancel, kActions };
     bool edit(const MenuInput& input);
+    bool allowed(const SaveStore& store, Action a) const;
     bool saves_;
     int slot_, action_ = Go;
     std::string note_, sure_, name_;

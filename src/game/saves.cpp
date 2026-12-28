@@ -13,7 +13,6 @@ namespace {
 
 constexpr char kMagic[] = "HDKSAVE1";
 constexpr size_t kMagicSize = 8;
-constexpr uint32_t kFrameTile = 0x8003, kMarkerTile = 0xd801e;
 
 uint64_t checksum(const uint8_t* data, size_t size)  // FNV-1a
 {
@@ -151,27 +150,15 @@ Question::Answer Question::step(const MenuInput& input, SoundQueue& sounds)
 
 void Question::draw(Canvas& canvas, const Assets& assets) const
 {
+    const bool large = tile_text_width(assets, text_, kLargeFont) <= 560;
+    const uint32_t font = large ? kLargeFont : kSmallFont;
     const int lines = 1 + int(std::count(text_.begin(), text_.end(), '\n'));
-    size_t longest = 0;
-    for (size_t at = 0; at <= text_.size();) {
-        const size_t end = std::min(text_.find('\n', at), text_.size());
-        longest = std::max(longest, end - at);
-        at = end + 1;
-    }
-    const int line = tile_text_height(assets, kSmallFont), letter = assets.tile_rect(kSmallFont + 'A').w;
-    const int w = std::max(int(longest) * letter + 64, 200), h = lines * line + 80;
-    const int middle = Canvas::kWidth / 2, x = middle - w / 2, y = (Canvas::kHeight - h) / 2;
-    draw_frame(canvas, assets, kFrameTile, x, y, w, h, 0);
-    draw_tile_text(canvas, assets, text_, kSmallFont, middle, y + 28, Align::Centre);
-    const int answers = y + h - 36;
-    const auto answer = [&](const char* text, int at, bool chosen) {
-        draw_tile_text(canvas, assets, text, kLargeFont, at, answers, Align::Centre);
-        if (chosen)
-            for (int side : {-32, 24}) assets.draw_tile(canvas, kMarkerTile, at + side, answers + 4);
-    };
-    if (!asks_) return answer("OK", middle, true);
-    answer("Yes", middle - 48, yes_);
-    answer("No", middle + 48, !yes_);
+    const Window win(canvas, assets, std::max(tile_text_width(assets, text_, font) + 64, 260), lines * tile_text_height(assets, font) + 84);
+    const int middle = win.x + win.w / 2, y = win.y + win.h - Window::kEdge - Window::kButtonHeight - 6;
+    draw_tile_text(canvas, assets, text_, font, middle, win.y + 26, Align::Centre);
+    if (!asks_) return win.button("OK", middle, y, 90, true);
+    win.button("Yes", middle - 54, y, 90, yes_);
+    win.button("No", middle + 54, y, 90, !yes_);
 }
 
 // Up and down change the letter, left and right go to another one. True once the name is ready.
@@ -189,6 +176,9 @@ bool SaveMenu::edit(const MenuInput& input)
     while (!name_.empty() && name_.back() == ' ') name_.pop_back();
     return true;
 }
+
+// In an empty place there is nothing to load, rename or delete.
+bool SaveMenu::allowed(const SaveStore& store, Action a) const { return a == Cancel || store.name(slot_) || (saves_ && a == Go); }
 
 SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQueue& sounds)
 {
@@ -224,7 +214,7 @@ SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQ
     }
     if (!input.confirm) return Open;
     const auto& old = store.name(slot_);
-    if (action_ != Cancel && !old && !(saves_ && action_ == Go)) return Open;  // nothing there
+    if (!allowed(store, Action(action_))) return Open;
     sounds.play(sound::kMenuSelect);
     switch (action_) {
     case Go:
@@ -242,33 +232,35 @@ SaveMenu::Result SaveMenu::step(const MenuInput& input, SaveStore& store, SoundQ
 
 void SaveMenu::draw(Canvas& canvas, const Assets& assets, const SaveStore& store) const
 {
-    constexpr int kW = 448, kH = 296, kX = (Canvas::kWidth - kW) / 2, kY = (Canvas::kHeight - kH) / 2, kLine = 19;
-    const auto marker = [&](int x, int y) { assets.draw_tile(canvas, kMarkerTile, x, y + 4); };
-    draw_frame(canvas, assets, kFrameTile, kX, kY, kW, kH, 0);
-    draw_tile_text(canvas, assets, saves_ ? "SAVE DATA" : "LOAD DATA", kLargeFont, kX + kW / 2, kY + 14, Align::Centre);
+    constexpr int kLine = 20, kNumber = 34, kList = SaveStore::kSlots * kLine + 6;
+    const Window win(canvas, assets, 480, 324, saves_ ? "SAVE DATA" : "LOAD DATA");
+    const int left = win.x + 20, width = win.w - 40, top = win.y + Window::kBar + 10;
+    win.sunk(left, top, width, kList);
     const Canvas::Area before = canvas.area();
-    canvas.set_area({kX + 16, kY, kX + kW - 16, kY + kH});
     for (int i = 0; i < SaveStore::kSlots; ++i) {
-        const int x = kX + 48, y = kY + 40 + i * kLine;
-        const bool here = i == slot_;
-        if (here && !editing_) marker(x - 20, y);
-        const std::string text = here && editing_ ? name_ : store.name(i).value_or("Data " + std::to_string(i + 1) + "  - - -");
-        draw_tile_text(canvas, assets, text, kLargeFont, x, y, Align::Left);
-        if (!here || !editing_ || !(ticks_ & 8)) continue;
-        int at = x;
-        for (size_t c = 0; c < cursor_; ++c) at += assets.tile_rect(kLargeFont + uint8_t(text[c])).w;
-        const int w = cursor_ < text.size() ? assets.tile_rect(kLargeFont + uint8_t(text[cursor_])).w : 10;
-        canvas.fill(at, y + 16, w, 2, 0xd6);
+        const int x = left + kNumber + 14, y = top + 3 + i * kLine, letters = y + (kLine - tile_text_height(assets, kLargeFont)) / 2;
+        const bool here = i == slot_, used = bool(store.name(i));
+        if (here) win.picked(left + 2, y, width - 4, kLine);
+        win.text(std::to_string(i + 1), left + kNumber, letters, Align::Right, !here);
+        if (!used && !(here && editing_)) {
+            win.text("empty", x, letters, Align::Left, !here);
+            continue;
+        }
+        canvas.set_area({x, before.top, left + width - 4, before.bottom});
+        const std::string text = here && editing_ ? name_ : *store.name(i);
+        win.text(text, x, letters);
+        if (here && editing_ && (ticks_ & 8)) {
+            const int at = x + tile_text_width(assets, text.substr(0, cursor_), kLargeFont);
+            const int w = cursor_ < text.size() ? assets.tile_rect(kLargeFont + uint8_t(text[cursor_])).w : 10;
+            canvas.fill(at, y + kLine - 3, w, 2, 0xd6);
+        }
+        canvas.set_area(before);
     }
-    canvas.set_area(before);
     const char* const actions[kActions] = {saves_ ? "Save" : "Load", "Rename", "Delete", "Cancel"};
-    for (int i = 0; i < kActions; ++i) {
-        const int x = kX + 72 + i * 102, y = kY + kH - 58;
-        draw_tile_text(canvas, assets, actions[i], kLargeFont, x, y, Align::Centre);
-        if (i == action_) marker(x - 44, y), marker(x + 36, y);
-    }
-    const char* const hint = "Up/Down: letter   Left/Right: move   Button: OK";
-    draw_tile_text(canvas, assets, editing_ ? hint : note_, kSmallFont, kX + kW / 2, kY + kH - 30, Align::Centre);
+    const int step = width / kActions, buttons = top + kList + 8;
+    for (int i = 0; i < kActions; ++i)
+        win.button(actions[i], left + step / 2 + i * step, buttons, step - 6, i == action_ && !editing_, !allowed(store, Action(i)));
+    win.hint(editing_ ? "Up/Down: letter   Left/Right: move" : note_.empty() ? "Up/Down: place   Left/Right: action" : note_, buttons + Window::kButtonHeight + 8);
     if (question_) question_->draw(canvas, assets);
 }
 

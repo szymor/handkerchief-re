@@ -1,6 +1,7 @@
 #include "game/scene.h"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 #include <cstdio>
 
@@ -41,6 +42,34 @@ Assets::Assets(const std::filesystem::path& game_dir) : root(game_dir), exe(find
     }
     sky_rects = exe.rects(0x491598);
     std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.base.begin());
+    constexpr int kMetalX = 80, kMetalY = 48, kMetalW = 288, kMetalH = 96;
+    metal.width = kMetalW, metal.height = kMetalH;
+    metal.pixels.resize(size_t(kMetalW * kMetalH));
+    for (int y = 0; y < kMetalH; ++y)
+        for (int x = 0; x < kMetalW; ++x) metal_colors_.push_back(palette.base[sheets[10].pixels[size_t((kMetalY + y) * sheets[10].width + kMetalX + x)]]);
+    color_metal();
+}
+
+uint8_t Assets::nearest(Color c) const
+{
+    int best = 0, least = 1 << 30;
+    for (int i = 0x0a; i < 0xe6; ++i) {  // the sky's colours come after these, the system's before
+        const Color& o = palette.base[size_t(i)];
+        const int r = c.r - o.r, g = c.g - o.g, b = c.b - o.b, far = r * r + g * g + b * b;
+        if (far < least) best = i, least = far;
+    }
+    return uint8_t(best);
+}
+
+void Assets::color_metal()
+{
+    std::map<uint32_t, uint8_t> known;
+    for (size_t i = 0; i < metal_colors_.size(); ++i) {
+        const Color c = metal_colors_[i];
+        const auto [at, fresh] = known.try_emplace(uint32_t(c.r << 16 | c.g << 8 | c.b));
+        if (fresh) at->second = nearest(c);
+        metal.pixels[i] = at->second;
+    }
 }
 
 // Loading a sheet stores its size in rectangle 0 (0x412188).
@@ -71,6 +100,7 @@ void Assets::load_hud()
     rects[10] = exe.rects(0x4915c0);
     std::copy_n(sheets[0].palette.begin(), std::min<size_t>(256, sheets[0].palette.size()), palette.base.begin());
     palette.clear_offsets();
+    color_metal();
 }
 
 void Assets::load_title()
@@ -78,6 +108,7 @@ void Assets::load_title()
     sheets[10] = load_bmp(find_nocase(root, "Bitmap/HdkTITLE.bmp"));
     set_colors(sheets[10], 0xd7);
     rects[10].at(0) = whole(sheets[10]);
+    color_metal();
 }
 
 void Assets::load_logo(const std::string& name)

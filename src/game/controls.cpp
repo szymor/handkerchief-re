@@ -8,7 +8,6 @@ namespace hdk {
 
 namespace {
 
-constexpr uint32_t kFrameTile = 0x8003, kMarkerTile = 0xd801e;
 constexpr int kEscape = 41, kPadBack = kPadCode + 4;
 constexpr const char* kNames[Controls::kActions] = {"up", "down", "left", "right", "switch", "shoot", "turncoat", "jump", "crouch"};
 constexpr const char* kLabels[] = {"Move Up", "Move Down", "Move Left", "Move Right", "Switch & Rotation", "Shoot & Bomb", "Turncoat Bomb", "Jump", "Crouch",
@@ -143,45 +142,45 @@ ControlsMenu::Result ControlsMenu::step(const MenuInput& input, int code, SoundQ
 
 void ControlsMenu::draw(Canvas& canvas, const Assets& assets, const CodeName& name) const
 {
-    constexpr int kW = 480, kH = 336, kX = (Canvas::kWidth - kW) / 2, kY = (Canvas::kHeight - kH) / 2, kLine = 19;
-    constexpr int kColumns[2] = {kX + 236, kX + 356};
-    const auto marker = [&](int x, int y) { assets.draw_tile(canvas, kMarkerTile, x, y + 4); };
-    const auto text = [&](const std::string& s, int x, int y, Align align = Align::Left) { draw_tile_text(canvas, assets, s, kLargeFont, x, y, align); };
-    draw_frame(canvas, assets, kFrameTile, kX, kY, kW, kH, 0);
-    text("CONTROLS", kX + 40, kY + 18);
-    text("Keyboard", kColumns[0], kY + 18);
-    text("Gamepad", kColumns[1], kY + 18);
+    constexpr int kLine = 19;
+    const Window win(canvas, assets, 520, 370, "CONTROLS");
+    const int left = win.x + 20, width = win.w - 40, heads = win.y + Window::kBar + 8, top = heads + 20;
+    const int columns[3] = {left + 226, left + 354, left + width};
+    const int list = UpJumps * kLine + 6, options = top + list + 6;
+    win.text("Keyboard", columns[0], heads);
+    win.text("Gamepad", columns[1], heads);
+    win.sunk(left, top, width, list);
+    win.sunk(left, options, width, (Answers - UpJumps) * kLine + 6);
     const Canvas::Area before = canvas.area();
     for (int i = 0; i < Answers; ++i) {
-        const int y = kY + 44 + i * kLine + (i >= UpJumps ? 6 : 0);
-        text(kLabels[i], kX + 40, y);
-        if (i >= UpJumps) {
-            text((i == UpJumps ? controls_.up_jumps : controls_.down_crouches) ? "On" : "Off", kColumns[0], y);
-            if (i == row_) marker(kColumns[0] - 18, y);
+        const bool option = i >= UpJumps, row = i == row_;
+        const int y = option ? options + 3 + (i - UpJumps) * kLine : top + 3 + i * kLine, letters = y + (kLine - tile_text_height(assets, kLargeFont)) / 2;
+        if (option) {
+            if (row) win.picked(left + 2, y, width - 4, kLine);
+            win.text(kLabels[i], left + 12, letters);
+            win.text((i == UpJumps ? controls_.up_jumps : controls_.down_crouches) ? "On" : "Off", columns[0], letters);
             continue;
         }
+        win.text(kLabels[i], left + 12, letters);
         for (int c = 0; c < 2; ++c) {
-            const bool here = i == row_ && c == column_;
-            if (here) marker(kColumns[c] - 18, y);
+            const bool here = row && c == column_;
+            if (here) win.picked(columns[c] - 8, y, columns[c + 1] - columns[c] - 2, kLine);
             if (here && waiting_) {
-                if (ticks_ & 8) text("...", kColumns[c], y);
+                if (ticks_ & 8) win.text("...", columns[c], letters);
                 continue;
             }
-            canvas.set_area({kColumns[c], before.top, c ? kX + kW - 16 : kColumns[1] - 20, before.bottom});
-            text(name((c ? controls_.pad : controls_.keys)[size_t(i)]), kColumns[c], y);
+            canvas.set_area({columns[c], before.top, columns[c + 1] - 10, before.bottom});
+            win.text(name((c ? controls_.pad : controls_.keys)[size_t(i)]), columns[c], letters);
             canvas.set_area(before);
         }
     }
     constexpr const char* kAnswers[3] = {"OK", "Cancel", "Reset"};
-    for (int i = 0; i < 3; ++i) {
-        const int x = kX + 110 + i * 130, y = kY + kH - 66;
-        text(kAnswers[i], x, y, Align::Centre);
-        if (row_ == Answers && i == answer_) marker(x - 48, y), marker(x + 40, y);
-    }
-    const char* const hint = !waiting_ ? "Menus always work with the arrows, Enter and Escape"
-                             : column_ ? "Press a gamepad button   (Escape or Back: leave it)"
-                                       : "Press a key   (Escape or Back: leave it)";
-    draw_tile_text(canvas, assets, hint, kSmallFont, kX + kW / 2, kY + kH - 34, Align::Centre);
+    const int buttons = options + (Answers - UpJumps) * kLine + 6 + 8;
+    for (int i = 0; i < 3; ++i) win.button(kAnswers[i], win.x + win.w / 2 + (i - 1) * 130, buttons, 116, row_ == Answers && i == answer_);
+    win.hint(!waiting_ ? "Menus: arrows, Enter and Escape always work"
+             : column_ ? "Press a gamepad button   (Escape, Back: leave)"
+                       : "Press a key   (Escape, Back: leave)",
+             buttons + Window::kButtonHeight + 8);
 }
 
 }  // namespace hdk
