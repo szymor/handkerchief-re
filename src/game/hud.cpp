@@ -70,7 +70,8 @@ void Hud::draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars&
     constexpr uint32_t kPointer = 0x5817a, kPointerBelow = 0x5817b, kBothArms = 0x5817d, kRejoicing = 0x1000800c, kGhost = 0x47f9d0;
     const Actor& a = *row.who;
     const int x = kRowX, y = kRowY + place * 20;
-    if (bars.who != &a) bars = {&a, {}, {}};
+    const uint32_t kind = a.def().traits & 0xe0000;
+    if (bars.who != &a || bars.kind != kind) bars = {&a, kind, {}, {}};  // nothing blinks then
     const uint32_t face = face_of(a);
     uint32_t look = a.def().status_tile;
     if ((a.status & 0x400) && !(a.def().traits & 0xc0000)) look = a.def().va == kGhost ? 0x10008012 : kRejoicing + (place ? 0 : 0x80001b6);  // 0x42e388, 0x4395c1

@@ -52,6 +52,7 @@ private:
     };
     struct Bars {
         const Actor* who = nullptr;
+        uint32_t kind = 0;  // a vehicle, a stronger soldier or neither: another one is somebody else
         Bar health, ammo;
     };
     void draw_row(Canvas& canvas, const Machine& machine, const Row& row, Bars& bars, int place, bool alone);

@@ -934,8 +934,10 @@ happens when the last billboard of a level falls.
 - Built at `0x454261`. The bar above is sheet 10 tile 5; the panel is tiles 1, 2 and 4
   at y 352. Rows for the player and five followers start at 48,358, 20 pixels apart.
 - The health bar (`0x4140ec`) is one pixel per 1/65536 health unit, plus a border. A
-  newly gained maximum blinks for 125 ticks. Poison, cold and heat change its colour
-  (`0x41e6bb`).
+  newly gained maximum blinks for 125 ticks, but not when the row shows somebody else than before
+  (`0x434b01`): the player and a vehicle, or a soldier who has just become a stronger one.
+  Poison, cold and heat change its colour (`0x41e6bb`). A ride leaves the rider's own health and
+  maximum alone, and a vehicle takes no items (`0x41e7bf`).
 - A follower's row has its name plate (definition +0xe4), a small picture (+0xe8, or
   another one when hit: `0x42e388`, ghosts `0x4395c1`), health and ammunition. An arrow
   marks the one that lends its weapon (`0x43540d`), another tile every strong one with
