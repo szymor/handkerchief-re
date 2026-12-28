@@ -62,7 +62,7 @@ void Play::update_farce(Farce& f)  // 0x4444fb
             case Farce::Asleep:
                 if (f.ticks == 125) {
                     say(f.x, f.y - 32, assets_.exe.resource_string(kSnore), kSpeechTiles, 150, 0, -0x5555);
-                    sounds_.play(0x50);
+                    play_plain(0x50);
                 }
                 if (f.ticks > 175) f.enter(Farce::Rumble);
                 break;
@@ -215,7 +215,7 @@ uint32_t Play::direct(Actor& who, Role role, uint32_t action)
         if (role != Boss) break;
         out = kRight;
         if (x < f.x + 64) break;
-        sounds_.play(0x49);
+        play_plain(0x49);
         f.enter(Farce::Thrown);
         break;
     case Farce::Thrown:
@@ -228,7 +228,7 @@ uint32_t Play::direct(Actor& who, Role role, uint32_t action)
         out = kRight | kFire;
         if (x < f.x + 64) break;
         say(x, who.body.y - 40, assets_.exe.resource_string(kShout), kSpeechTiles, 75, 0, -0x8000);
-        sounds_.play(0x4b);
+        play_plain(0x4b);
         f.enter(Farce::Awake);
         break;
     default: break;
@@ -262,7 +262,7 @@ void Play::speak(const Actor& who, uint32_t text, int sound, bool long_one, uint
 {
     say(who.body.x, who.body.y - 40, assets_.exe.resource_string(text), tiles, long_one ? 150 : 75, 0, long_one ? -0x5555 : -0x8000);
     effects_.back().behind = !in_front;
-    sounds_.play(sound);
+    play_plain(sound);
 }
 
 // What the scenes of kind 2 to 4 do by themselves in every tick.
@@ -272,7 +272,7 @@ void Play::tell(Farce& f)
     const auto after = [&](int ticks, int sound = 0) {
         if (f.ticks <= ticks) return false;
         f.next();
-        if (sound) sounds_.play(sound);
+        if (sound) play_plain(sound);
         return true;
     };
     const auto finish = [&] {
@@ -285,7 +285,7 @@ void Play::tell(Farce& f)
         if (phase == 0) {
             if (f.ticks == 125) {
                 say(f.x, f.y - 32, assets_.exe.resource_string(kSnore), kSpeechTiles, 150, 0, -0x5555);
-                sounds_.play(0x50);
+                play_plain(0x50);
             }
             after(175);
         } else if (phase < 4) {
@@ -315,7 +315,7 @@ void Play::tell(Farce& f)
         if (f.phase < 11) look_at_ = {f.x + 0x48, f.y + 0x40};
     } else {  // 0x44e121
         if (phase == 0) {
-            if (f.ticks == 50) sounds_.play(0x47);
+            if (f.ticks == 50) play_plain(0x47);
             if (after(125)) f.shows_player = true;
         } else if (phase == 22 && f.ticks > 50) {
             finish();
@@ -453,7 +453,7 @@ uint32_t Play::direct_meeting(Farce& f, Actor& who, Role role)
         if (role == Player) out = f.ticks > 12 ? kLeft : f.ticks == 12 ? kLeft | kJump : 0;
         if (role != Boss || f.ticks != 25) break;
         who.hit |= kLeave;
-        sounds_.play(0x50);
+        play_plain(0x50);
         f.next();
         break;
     case 10:
@@ -497,7 +497,7 @@ uint32_t Play::direct_cage(Farce& f, Actor& who, Role role)
     uint32_t out = 0;
     const auto next = [&](int sound = 0) {
         f.next();
-        if (sound) sounds_.play(sound);
+        if (sound) play_plain(sound);
     };
     const auto walk = [&](uint32_t way, int to) {
         out = way;
@@ -531,14 +531,14 @@ uint32_t Play::direct_cage(Farce& f, Actor& who, Role role)
             break;
         case 10:
             if (ticks == 12) speak(who, 0x3e, 0x3f);
-            if (ticks == 25) sounds_.play(0x4c);
+            if (ticks == 25) play_plain(0x4c);
             if (ticks == 50) {
                 f.mark = 2;
                 switches.set("mkey2", 1);
-                sounds_.play(0x52);
+                play_plain(0x52);
             }
             if (ticks == 75) out = kLeft;
-            if (ticks == 87) sounds_.play(0x48);
+            if (ticks == 87) play_plain(0x48);
             if (ticks != 100) break;
             f.frees_hen = true;
             next();
@@ -547,7 +547,7 @@ uint32_t Play::direct_cage(Farce& f, Actor& who, Role role)
             if (ticks == 25) {
                 f.shows_player = false;
                 f.mark = 1;
-                sounds_.play(0x3d);
+                play_plain(0x3d);
             } else if (ticks > 50) {
                 f.mark = 3;
                 switches.set("mkey2", 2);
@@ -632,7 +632,7 @@ uint32_t Play::direct_cage(Farce& f, Actor& who, Role role)
                     next();
                     who.hit |= kLeave;
                 }
-                if (!std::exchange(f.climbed, true)) sounds_.play(0x27);
+                if (!std::exchange(f.climbed, true)) play_plain(0x27);
             }
         }
     } else if (role == Second && f.frees_hen) {
@@ -668,7 +668,7 @@ void Play::update_shake()  // 0x424539
     if (--shake_ticks_ == 0) {
         if (shake_handle_) sounds_.fade(std::exchange(shake_handle_, 0), -400);
     } else if (shake_ == Rumbling && !shake_handle_) {
-        shake_handle_ = sounds_.play(0x33, true);
+        shake_handle_ = play_plain(0x33, true);
     }
 }
 

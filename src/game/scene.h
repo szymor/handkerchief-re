@@ -70,6 +70,8 @@ public:
     void update();  // once per tick
     void update_ground();  // part of update(): ground that a switch removes, brings or moves
     void step_weather();  // part of update(): changes wind and rain as time passes (0x4407a4)
+    bool rain_turned() const { return rain_turned_; }  // in this tick, and so its sound starts anew
+    bool wind_turned() const { return wind_turned_; }
     void set_conditions(const Conditions& c);
     void end_night() { conditions_.time = 0; }  // the boss of the world is beaten; the sky changes with the next level
 
@@ -79,7 +81,8 @@ public:
     void set_sky_x(int x) { sky_x_ = x; }  // for comparisons with the original
     const Level& level() const { return level_; }
     // The player comes from there: weather and some switches stay as they were.
-    void continue_from(const Scene& from);
+    // Gives whether the weather was chosen anew, which ends its sounds at once.
+    bool continue_from(const Scene& from);
     Switches& switches() { return switches_; }
     // Water (CPond), which may rise and sink.
     struct Pool {
@@ -225,6 +228,7 @@ private:
     std::map<const Object*, bool, LevelOrder> doors_;  // CExitFlg with a picture; whether it was open
     int sky_ = 0;           // the picture that was loaded
     int weather_left_ = 7;  // +0xa8: levels to enter until the weather changes
+    bool rain_turned_ = false, wind_turned_ = false;
     int rain_left_ = 0, rain_phase_ = 0, wind_left_ = 750, wind_phase_ = 0;  // +0xd0
     int sky_x_ = 0, sky_speed_ = 0, sky_fraction_ = 0;
 };

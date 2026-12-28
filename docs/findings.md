@@ -850,7 +850,8 @@ last billboard of a level.
 - A boss's vehicle cannot be hurt for 125 ticks. In a stage with digit 2 it sends out small
   soldiers, and nobody can be driven out of it (`0x43407f`). `CBossE` and `CBossEE` stand still.
 - `CCntner0`, `CCntner1` and `CStepLR` (`0x47f6e8`, `0x47f7e0`, `0x47f8d8`) have a list of their own.
-  Weapons whose ball flags contain 0x20 hit them (`0x4288e7`). They become wrecks and leave
+  Weapons whose ball flags contain 0x20 hit them, by the same rules as people (`0x4288ce` calls
+  `0x428526`), so armour has its own sound and effect. They become wrecks and leave
   items (`0x4344c0`).
 - Containers are solid ground and can be pushed, also one against the other (`0x41c892`,
   `0x41ca5c`, `0x41d072`).
@@ -963,6 +964,26 @@ happens when the last billboard of a level falls.
 - Sounds with flag 2 (music, jingles) start two timer steps later in the original.
   The port starts them at once.
 - Volume and pan by distance from the player are at `0x426a11`.
+- Weather (end of `0x4407a4`): light and heavy rain are the loops 0x55 and 0x56, light and strong
+  wind 0x58 and 0x59, at full volume where the player is under open sky and 12 dB lower elsewhere.
+  Whenever the strength is chosen anew, the old loop fades by 4 dB per step and the new one starts;
+  there is one copy of each, so the same sound waits until it has faded. While the player is under
+  water both fade out and 0x57 plays. Choosing the weather anew on entering a level (`0x440da9`,
+  `0x440e9e`) and announcing a world stop them at once (`0x440ffe`).
+- Whoever gets into a vehicle by himself makes sound 0x50 at full volume, followers who climb in
+  after the leader at -200 (`0x419c4f`).
+- The pitch of an enemy's weapon comes from its slot in the list of enemies, modulo 4. One without
+  followers that turns or joins leaves an empty slot behind (`0x42e0ab`, `0x412a48`), which is never
+  closed. One that dies does not.
+- After the player's death the end of the music also silences every sound of the level, by flag
+  0x10000 of the world (`0x4267ea`, called near `0x454e05`); only the jingle 0x5c is heard. Three
+  recorded deaths confirm it. Where no music plays, the sounds go on.
+
+**Check:** 21 recordings (400 to 1000 ticks) in which the original's calls of the sound functions were
+logged with volume, pan and pitch. Weather, boarding, hits and weapons agree. The rain in `b0` starts
+again a few ticks apart, because the original's fades run on a timer of their own. Left are small
+differences in volume and pan (a position one step apart), vehicles and ponds too far away to be
+heard, and `b0`'s opening scene, where a piece of debris lands two ticks apart from tick 307 on.
 
 ## Not yet traced
 - Most class fields

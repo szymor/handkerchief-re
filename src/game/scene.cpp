@@ -265,7 +265,7 @@ void Scene::update_ground()
     }
 }
 
-void Scene::continue_from(const Scene& from)
+bool Scene::continue_from(const Scene& from)
 {
     switches_.settle();
     switches_.continue_from(from.switches_);
@@ -279,6 +279,7 @@ void Scene::continue_from(const Scene& from)
         c.weather = 1;
         weather_left_ = c.rain = rain_left_ = rain_phase_ = 0;
     }
+    const bool chosen = !weather_left_ || (level_.stage_flags & 1);
     if (weather_left_) {
         --weather_left_;
     } else {
@@ -298,6 +299,7 @@ void Scene::continue_from(const Scene& from)
     for (Trap& t : traps_) t.reset();
     for (Carrier& c : carriers_) c.reset();
     settle();
+    return chosen;
 }
 
 const Object* Scene::usable(const Rect& who, bool switched, bool right)
@@ -392,7 +394,7 @@ std::optional<Scene::Sign> Scene::sign(const Object& o)
 
 void Scene::step_weather()
 {
-    bool turned = false;
+    rain_turned_ = wind_turned_ = false;
     static constexpr int kStrength[8] = {0, 1, 2, 1, 0, 1, 2, 1}, kDirection[8] = {0, 1, 1, 1, 0, 2, 2, 2};
     if (!conditions_.weather) {
         conditions_.rain = rain_left_ = rain_phase_ = 0;
@@ -402,6 +404,7 @@ void Scene::step_weather()
         rain_left_ = (machine_.level_random() & 15) * 25;
         conditions_.rain = kStrength[rain_phase_];
         rain_phase_ = (rain_phase_ + 1) & 3;
+        rain_turned_ = true;
     }
     if (wind_left_) {
         --wind_left_;
@@ -410,9 +413,9 @@ void Scene::step_weather()
         machine_.wind = conditions_.wind = kStrength[wind_phase_];
         machine_.wind_dir = conditions_.wind_dir = kDirection[wind_phase_];
         wind_phase_ = (wind_phase_ + 1) & 7;
-        turned = true;
+        wind_turned_ = true;
     }
-    switches_.update(conditions_.rain, conditions_.wind, conditions_.wind_dir, turned);
+    switches_.update(conditions_.rain, conditions_.wind, conditions_.wind_dir, wind_turned_);
 }
 
 void Scene::set_conditions(const Conditions& c)

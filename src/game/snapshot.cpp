@@ -7,7 +7,7 @@
 namespace hdk {
 
 namespace {
-constexpr uint32_t kVersion = 3, kEnd = 0x21444e45;
+constexpr uint32_t kVersion = 4, kEnd = 0x21444e45;
 constexpr uint32_t kNoLink = ~0u;
 }  // namespace
 
@@ -18,7 +18,7 @@ public:
     explicit SaveArchive(Play& play) : play_(play) {}
     Play& play_;
     std::vector<const Object*> objects;  // of the level that is being saved or loaded
-    uint32_t version = kVersion;         // 1 has no covers; before 3 everybody sat in a vehicle at once
+    uint32_t version = kVersion;         // 1 has no covers; before 3 everybody sat in a vehicle at once; before 4 no gaps
 };
 
 class SaveWriter : public SaveArchive {
@@ -392,6 +392,13 @@ void Snapshot::scene(A& a, Scene& s)
     }
 }
 
+template <typename A>
+void Snapshot::gaps(A& a, int& n)
+{
+    if (a.version > 3) one(a, n);
+    if (n < 0 || n > 0xffff) throw FormatError("damaged saved game");
+}
+
 // How many of a row sit in the vehicle.
 template <typename A>
 void Snapshot::crew(A& a, int& aboard, const std::optional<Actor>& rider, const Play::Soldiers& row)
@@ -416,6 +423,7 @@ void Snapshot::soldier(A& a, Play::Soldier& s, Play::Place& at)
     if constexpr (A::kLoading) s.mark = mark ? &at.marks[mark] : nullptr;
     soldiers(a, s.followers, at);
     crew(a, s.aboard, s.rider, s.followers);
+    gaps(a, s.gaps_after);
 }
 
 template <typename A>
@@ -447,6 +455,7 @@ void Snapshot::place(A& a, Play::Place& p)
     by_object(a, p.marks, [&](Play::Mark& m) { fields(a, m); });
     soldiers(a, p.enemies, p);
     soldiers(a, p.waiting, p);
+    gaps(a, p.gaps);
     const Motions& motions = a.play_.motions_;
     for (std::list<Actor>* l : {&p.bodies[0], &p.bodies[1], &p.vehicles, &p.wrecks, &p.props}) actors(a, motions, *l);
     same_size(a, p.farces, [&](Farce& f) {

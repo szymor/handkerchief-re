@@ -295,6 +295,7 @@ void Play::enter(const std::string& level)  // 0x425fc3
         }
         gone->clear();
     }
+    here_->gaps = 0;
     for (auto& [o, m] : here_->marks) {
         m.placed = m.placed && (m.spent || m.scenery);
         m.looked = false;
@@ -307,7 +308,7 @@ void Play::enter(const std::string& level)  // 0x425fc3
     quiet_scene();
     Place& next = load(level);
     show_progress(here_->scene.switches(), next.scene.level().name[0] - 'a');
-    next.scene.continue_from(from);
+    if (next.scene.continue_from(from)) quiet_weather();
     here_ = &next;
     next.scene.turned_doors();  // what happened elsewhere is not heard
     for (auto& list : shots_) list.clear();
@@ -350,6 +351,7 @@ void Play::announce()
     }
     pause_ = 75;
     banner_ = Hud::announcement(w, part);
+    quiet_weather();
     sounds_.stop_all();
     music_handle_ = 0;
     parts = part + 1;
@@ -662,7 +664,7 @@ void Play::step_out(Soldiers::iterator v)
     } else {
         here_->vehicles.push_front(std::move(a));
     }
-    here_->enemies.erase(v);
+    here_->drop(v);
     abandon(here_->vehicles.front());
 }
 
@@ -706,6 +708,7 @@ Actor Play::take_vehicle(Actor& who)
 {
     const auto v = vehicle_at(who);
     settle(who);
+    sound_at(0x50, who.body.x, who.body.y);
     v->reset_trail();
     v->status = (v->status & ~0x80u) | 0xc001;
     Actor found = std::move(*v);
@@ -796,26 +799,6 @@ void Play::rest(Actor& prop)
     prop.frame = prop.anim.hold(motions_, prop.frame);
 }
 
-// A shot goes on if this returns false (0x4288e7).
-bool Play::strike_prop(Shot& s, int list)
-{
-    const Weapon& w = *s.weapon;
-    if (!(w.ball_flags & 0x20)) return false;
-    const auto a = std::find_if(here_->props.begin(), here_->props.end(), [&](const Actor& p) { return p.touches(s.body.rect()); });
-    if (a == here_->props.end()) return false;
-    s.touches = true;
-    const uint32_t effect = a->take_hit(w.damage_kind, s.damage, s.vx >= 0, here_->scene.conditions().rain);
-    if (effect & Actor::kNoEffect) return false;
-    count_hit(w, list, effect);
-    if (!s.touched) sound_at(w.hit_sound[1], s.body.x, s.body.y, 0, any_pitch());
-    if (!(effect & Actor::kStopped) && (w.damage_kind & 0x10000)) return false;
-    const bool explodes = s.explodes() && !(effect & 0x10);
-    if (!(effect & 0x20)) smoke_out(s);
-    if (explodes) blasts_of(list).emplace_back(motions_, s, s.body.x, s.body.y);
-    if (!explodes || !(w.flags & 0x10)) flash(w.armour_effect[s.vx >= 0], s.body.x, s.body.y);
-    return true;
-}
-
 void Play::update_props()  // 0x4342aa
 {
     for (auto at = here_->props.begin(); at != here_->props.end();) {
@@ -890,7 +873,7 @@ void Play::drive(Actor& a)
     const int* sounds = std::find_if(std::begin(kVehicles), std::end(kVehicles), [&](const Vehicle& v) { return v.def == a.def().va; })->sounds;
     const int x = a.body.x, y = a.body.y, volume = a.status & 0x100 ? 0 : -200;
     const auto loop = [&](uint32_t& handle, int id) {
-        if (id == 0xff || demo_) return;
+        if (id == 0xff || silent()) return;
         const Heard h = hear(x, y, volume, 0x1000);
         if (!handle)
             handle = sounds_.play(id, true, std::max(h.volume, -9999), h.pan, h.pitch);
@@ -1092,6 +1075,25 @@ const Play::Soldier* Play::first_ally() const
     return squad_.empty() || (rider_ && !aboard_) ? nullptr : &squad_.front();
 }
 
+// Its place in the original's list, with the empty slots.
+int Play::Place::slot(Soldiers::const_iterator e) const
+{
+    int n = gaps;
+    for (auto i = enemies.begin(); i != e; ++i) n += 1 + i->gaps_after;
+    return n;
+}
+
+void Play::Place::vacate(Soldiers::iterator e)
+{
+    gaps_before(e) += std::exchange(e->gaps_after, 0) + 1;
+}
+
+void Play::Place::drop(Soldiers::iterator e)
+{
+    gaps_before(e) += e->gaps_after;
+    enemies.erase(e);
+}
+
 // 0x42e0ab, 0x42dbc1: it stops fighting and waits for the player. `who` is the
 // leader itself or one of its followers. Gives the one that did: a strong leader
 // lets its last follower go instead. Another one leaves its squad to the next.
@@ -1113,6 +1115,7 @@ Play::Soldiers::iterator Play::turn(Soldiers::iterator leader, Soldiers::iterato
         if (!row.empty()) {
             const auto heir = row.begin();
             heir->mark = mark;
+            heir->gaps_after = std::exchange(who->gaps_after, 0);
             here_->enemies.splice(leader, row, heir);
             heir->followers = std::move(row);
             row.clear();
@@ -1120,6 +1123,8 @@ Play::Soldiers::iterator Play::turn(Soldiers::iterator leader, Soldiers::iterato
             heir->control = who->control;
             std::swap(heir->id, who->id);  // shots on their way report to the same mind
             muster(*heir);
+        } else {
+            here_->vacate(who);
         }
     }
     Actor& a = who->actor;
@@ -1351,7 +1356,7 @@ Wind Play::wind() const { return {here_->scene.conditions().wind, here_->scene.c
 
 Play::Heard Play::hear(int x, int y, int volume, int pitch) const
 {
-    if (demo_) return {-10000, 0, pitch};  // the title's world has no sounds (0x42683a)
+    if (silent()) return {-10000, 0, pitch};
     const int dx = x - player_.body.x, dy = std::abs(y - player_.body.y);
     int pan = 0;
     if (std::abs(dx) > 160) pan = (dx < 0 ? dx + 160 : dx - 160) * 100 >> 4;
@@ -1946,9 +1951,48 @@ void Play::quiet_scene()
         if (c.noise) sounds_.stop(std::exchange(c.noise, 0));
 }
 
+// The rain, the wind and, when the player is under water, only that (the end of 0x4407a4).
+void Play::sound_weather()
+{
+    if (silent()) return quiet_weather();
+    constexpr int kFirst = 0x55, kLightRain = 0x55, kUnderWater = 0x57, kLightWind = 0x58, kFade = -400, kUnderRoof = -1200;
+    for (int& ticks : weather_fading_) ticks = std::max(ticks - 1, 0);
+    const auto end = [&](WeatherLoop& l) {
+        if (!l.handle) return;
+        sounds_.fade(std::exchange(l.handle, 0), kFade);
+        weather_fading_[size_t(l.id - kFirst)] = 10000 / -kFade + 5;  // the mixer has its own clock
+    };
+    const auto begin = [&](WeatherLoop& l, int id) {
+        if (!weather_fading_[size_t(id - kFirst)]) l = {sounds_.play(id, true), id};
+    };
+    if ((player_.result & 0x6000) == 0x2000) {
+        end(rain_loop_);
+        end(wind_loop_);
+        if (!water_loop_.handle) begin(water_loop_, kUnderWater);
+        return;
+    }
+    const int volume = player_.result & 0x10000000 ? 0 : kUnderRoof;
+    const auto go_on = [&](WeatherLoop& l, bool turned, int strength, int light) {
+        if (!turned && l.handle) return sounds_.place(l.handle, volume, 0, 0x1000);
+        end(l);
+        if (strength) begin(l, light + (strength != 1));
+    };
+    const Scene& scene = here_->scene;
+    go_on(rain_loop_, scene.rain_turned(), scene.conditions().rain, kLightRain);
+    go_on(wind_loop_, scene.wind_turned(), scene.conditions().wind, kLightWind);
+    end(water_loop_);
+}
+
+void Play::quiet_weather()  // 0x440ffe
+{
+    for (WeatherLoop* l : {&rain_loop_, &wind_loop_, &water_loop_})
+        if (l->handle) sounds_.stop(std::exchange(l->handle, 0));
+}
+
 void Play::silence()
 {
     quiet_scene();
+    quiet_weather();
     if (charge_handle_) sounds_.stop(std::exchange(charge_handle_, 0));
     if (shield_loop_) sounds_.stop(std::exchange(shield_loop_, 0));
     quiet(player_);
@@ -2174,7 +2218,11 @@ void Play::update_shots(int list)
                 return true;
             }
         }
-        if (strike_prop(s, list) || strike_farce(s, list) || (list && strike_thing(s, list)) || strike_money_box(s, list)) return true;
+        if (w.ball_flags & 0x20) {  // 0x4288ce: as with people
+            const auto prop = std::find_if(here_->props.begin(), here_->props.end(), [&](const Actor& p) { return p.touches(s.body.rect()); });
+            if (prop != here_->props.end() && strike(*prop) == Ended) return true;
+        }
+        if (strike_farce(s, list) || (list && strike_thing(s, list)) || strike_money_box(s, list)) return true;
         const Shot::End end = s.land(motions_, here_->scene.rock());
         if (s.bounced_now) bounce(s);
         finish(s, list, end);
@@ -2331,10 +2379,9 @@ bool Play::beat(const Actor& boss)
 
 void Play::update_enemies()
 {
-    int place = -1;
     for (auto at = here_->enemies.begin(); at != here_->enemies.end();) {
         const auto e = at++;
-        place_ = ++place;
+        place_ = here_->slot(e);
         Actor& a = e->actor;
         const bool ghost = a.def().va == kGhost, meek = willing(a);
         tend_runner(a);
@@ -2362,7 +2409,7 @@ void Play::update_enemies()
         if (a.hit & 0x80000000) {  // it has left for good
             quiet(a);
             if (e->mark) e->mark->spent = e->mark->on_foot = true;  // 0x446633
-            here_->enemies.erase(e);
+            here_->drop(e);
             if (at != here_->enemies.end()) ++at;  // the original skips the next one in this tick
             continue;
         }
@@ -2378,8 +2425,7 @@ void Play::update_enemies()
                 wreck(Actor(lost), 0);
             } else {
                 wreck(std::move(a), 0);
-                here_->enemies.erase(e);
-                --place;
+                here_->drop(e);
             }
             continue;
         }
@@ -2395,8 +2441,7 @@ void Play::update_enemies()
             // The original tells them all with the counter of this very loop, which ends it.
             const bool over = is_boss(a) && beat(a);
             here_->bury(std::move(a), 0);
-            here_->enemies.erase(e);
-            --place;
+            here_->drop(e);
             if (over) return;
             continue;
         }
@@ -2435,6 +2480,7 @@ void Play::update_enemies()
         if (!welcome(a)) continue;  // 0x42e548
         if (e->followers.empty()) {
             if (Mark* const mark = std::exchange(e->mark, nullptr)) mark->spent = true;
+            here_->vacate(e);
             join(here_->enemies, e, true);
         } else {
             join(here_->waiting, turn(e, e), true);
@@ -2541,6 +2587,7 @@ void Play::tick(uint32_t input)  // 0x424c01
     if (banner_.ticks) --banner_.ticks;
     count(Progress::Ticks);
     here_->scene.update();
+    sound_weather();
     update_covers();
     spawn();  // before anything that could throw a switch
     rain_front_.update(here_->scene.conditions(), machine_);
@@ -2595,6 +2642,8 @@ void Play::update_player(uint32_t input)
     if (dead_ticks_) {
         // Only where there is music.
         if (++dead_ticks_ > 1 && std::exchange(music_handle_, 0)) {
+            quiet_weather();
+            world_silent_ = true;
             sounds_.stop_all();
             sounds_.play(0x5c);
         }

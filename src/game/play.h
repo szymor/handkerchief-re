@@ -2,6 +2,7 @@
 //
 // Also plays the title screen: a squad that finds its own way through a level.
 #pragma once
+#include <array>
 #include <list>
 #include <map>
 #include <memory>
@@ -83,6 +84,7 @@ private:
         Mark* mark = nullptr;   // of an enemy that leads others or is alone
         int medals = 0;         // +0x124: a follower with five becomes a stronger one
         int aboard = 0;         // how many followers, from the first, sit in the vehicle; the others walk behind it
+        int gaps_after = 0;     // of an enemy: see Place::gaps
     };
     using Soldiers = std::list<Soldier>;
     struct Effect {  // CFlash 0x415da2, CFlSMOKE, CFlSKY
@@ -106,6 +108,10 @@ private:
         Scene scene;
         Soldiers enemies;
         Soldiers waiting;              // turned, but not yet in the player's squad
+        int& gaps_before(Soldiers::iterator e) { return e == enemies.begin() ? gaps : std::prev(e)->gaps_after; }
+        int slot(Soldiers::const_iterator e) const;
+        void vacate(Soldiers::iterator e);  // it is about to leave the list, but not its slot
+        void drop(Soldiers::iterator e);  // its slot goes too
         std::list<Actor> bodies[2];    // the enemies', the player's; newest first
         std::map<const Object*, Mark, LevelOrder> marks;
         std::list<Actor> vehicles;        // empty ones, newest first
@@ -113,6 +119,9 @@ private:
         std::list<Actor> props;           // scenery that falls and rests on the ground
         std::vector<Farce> farces;  // one of them at most has a script
         const Object* money_box = nullptr;  // CMapKey of kind 4, in J0_A
+        // An enemy without followers that turns leaves an empty slot in the original's
+        // list (0x412a48), which is never filled. These are the ones before the first enemy.
+        int gaps = 0;
         void bury(Actor&& who, int side);
         void lay_down(Actor&& who, int side);  // 0x4254d2: `who` may still have to die
     };
@@ -132,7 +141,10 @@ private:
     void hush(Actor& a);
     void quiet(Actor& a);
     void quiet_scene();
+    void sound_weather();
+    void quiet_weather();
     void finish_tick(Actor& a, const Rect& stood, int row);
+    uint32_t play_plain(int id, bool loop = false) { return silent() ? 0 : sounds_.play(id, loop); }  // 0x426855: without a place
     void start_loop(uint32_t& handle, int id, const Body& at, int volume, int pitch);
     void announce();
     void show_progress(Switches& switches, int world) const;  // 0x44d16b
@@ -218,7 +230,6 @@ private:
     void stand(const Actor& prop, bool there);  // 0x41ca5c: in the grid
     int push(Actor& by, int dx, bool chain = false);
     Actor::Push pusher(Actor& by) { return [this, &by](int dx) { return push(by, dx); }; }
-    bool strike_prop(Shot& s, int list);
     void man(Soldier& s);
     static bool leaves(Actor& a);
     static void brake(Actor& a, bool manned);
@@ -297,6 +308,8 @@ private:
     struct Heard {
         int volume = 0, pan = 0, pitch = 0x1000;
     };
+    // Neither the title's world has sounds, nor one in which the player has died (0x42683a).
+    bool silent() const { return demo_ || world_silent_; }
     Heard hear(int x, int y, int volume, int pitch) const;
     int any_pitch() { return (machine_.random() & 3) * 0x155 + 0x1000; }
     Wind wind() const;
@@ -329,6 +342,12 @@ private:
     int place_ = 0;         // of the character being updated in its list; varies the sound of its weapon
     int name_ticks_ = 0;    // +0x12c: shows the weapon's name
     uint32_t charge_handle_ = 0, shield_loop_ = 0;
+    struct WeatherLoop {
+        uint32_t handle = 0;
+        int id = 0;
+    } rain_loop_, wind_loop_, water_loop_;
+    std::array<int, 5> weather_fading_{};  // ticks until the only copy of 0x55 to 0x59 is free again
+    bool world_silent_ = false;            // the player has died and the music has stopped (0x4267ea)
     KeyControl keys_;
     Hud hud_;
     Weapon item_flight_;

@@ -19,6 +19,7 @@ private:
     template <typename A> static void soldiers(A& a, Play::Soldiers& all, Play::Place& at);
     template <typename A> static void soldier(A& a, Play::Soldier& s, Play::Place& at);
     template <typename A> static void crew(A& a, int& aboard, const std::optional<Actor>& rider, const Play::Soldiers& row);
+    template <typename A> static void gaps(A& a, int& n);
     template <typename A> static void links(A& a, Play& p);
     template <typename A> static void fields(A& a, Switches::Switch& s);
     template <typename A> static void fields(A& a, Play::Effect& e);
