@@ -834,7 +834,8 @@ last billboard of a level.
   are gone and how many followers are left (`0x446340`, +0x84 and +0x88), and places the rest
   anew at the start when the player returns. Followers whose leader is gone do not come back; one
   that took over from it does not either. Marks with bits 1 or 3 of the flags place
-  theirs only once, bit 2 is the same for the vehicle. **Check:** three levels (`D0_J`, `E0`, `D0_I`)
+  theirs only once, bit 2 is the same for the vehicle. All 27 marks of an empty vehicle have bit 2
+  (recorded in `a0_c` and `b1_a`: still one vehicle after coming back). **Check:** three levels (`D0_J`, `E0`, `D0_I`)
   were left and entered again after leaders and followers had died, changed sides or got out
   of vehicles: 400 ticks each, no difference.
 - The first visit to each part of a world's day (`0x45525d`; the digit in the level's

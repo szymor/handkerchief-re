@@ -507,6 +507,7 @@ void Play::spawn()
             here_->enemies.push_back({next_id_++, place(vehicle->def), c});
             here_->enemies.back().actor.hit |= flags & 4 ? 0x200 : 0;
             here_->enemies.back().role = role;
+            mark.on_foot = flags & 4;  // it comes once
             continue;
         }
         const auto recruit = [&](Soldiers& list, const Kind& k, bool turns) {
