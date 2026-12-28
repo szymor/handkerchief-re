@@ -30,6 +30,7 @@ private:
         int fade = 0;         // change of volume per 40 ms
         int pan = 0;          // 1/100 dB, positive quietens the left side
         double speed = 1;
+        bool paused = false;
     };
     void step_fades();
 

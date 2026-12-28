@@ -164,10 +164,19 @@ void Game::wait(int seconds, void (Game::*next)())
     after_wait_ = next;
 }
 
-// Follows 0x451399: logos, title, game, and round again.
+// The original lets loops such as engines go on under its windows. Here they
+// pause during a game, on purpose.
 void Game::tick(uint32_t buttons)
 {
     if (finished_) return;
+    step(buttons);
+    const bool pause = play_ && window_open();
+    if (pause != std::exchange(loops_paused_, pause)) sounds_.pause_loops(pause);
+}
+
+// Follows 0x451399: logos, title, game, and round again.
+void Game::step(uint32_t buttons)
+{
     ++ticks_;
     last_buttons_ = buttons;
     input_.update(buttons);

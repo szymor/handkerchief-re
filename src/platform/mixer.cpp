@@ -54,6 +54,12 @@ void Mixer::apply(const std::vector<SoundEvent>& events)
             for (Voice& v : voices_)
                 if (is_it(v)) v.loop = false;
             break;
+        case SoundEvent::PauseLoops:
+            for (Voice& v : voices_) v.paused = v.loop;
+            break;
+        case SoundEvent::ResumeLoops:
+            for (Voice& v : voices_) v.paused = false;
+            break;
         case SoundEvent::Pitch:
             for (Voice& v : voices_)
                 if (is_it(v)) v.speed = e.pitch / 4096.0;
@@ -69,7 +75,7 @@ void Mixer::apply(const std::vector<SoundEvent>& events)
 void Mixer::step_fades()  // 0x45c70b
 {
     for (Voice& v : voices_) {
-        if (!v.fade) continue;
+        if (!v.fade || v.paused) continue;
         v.volume = std::min(v.volume + v.fade, 0);
         if (v.volume == 0) v.fade = 0;
     }
@@ -82,6 +88,7 @@ void Mixer::mix(int16_t* out, size_t frames)
         const size_t n = std::min(frames, until_fade_);
         sum_.assign(n * 2, 0.0f);
         for (Voice& v : voices_) {
+            if (v.paused) continue;
             const Wave& w = *v.wave;
             const size_t length = w.frames(), channels = size_t(w.channels);
             const double step = double(w.rate) / kRate * v.speed;

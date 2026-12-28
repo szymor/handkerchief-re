@@ -32,6 +32,7 @@ public:
     uint64_t picture_checksum() const;  // what is on the screen
 
 private:
+    void step(uint32_t buttons);
     void show_black();
     void start_logo(int number);
     void wait(int seconds, void (Game::*next)());
@@ -66,6 +67,7 @@ private:
     std::filesystem::path controls_file_;  // empty: only in memory
     CodeName code_name_ = [](int code) { return (code < kPadCode ? "Key " : "Button ") + std::to_string(code % kPadCode); };
     bool asks_to_stop_ = false;
+    bool loops_paused_ = false;
     Canvas behind_;  // the picture under a window
     Bytes loaded_;   // starts after the title screen
     std::optional<SavedGame> original_;  // instead: saved by the original

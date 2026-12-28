@@ -948,7 +948,8 @@ happens when the last billboard of a level falls.
 - Files come from `Wav`, or `Wav/8bit` if missing there (`0x45c406`). All are PCM.
 - The title's demo is silent: every sound with a place goes through `0x42683a`, which refuses
   if the world's flags contain 0x10020, and the title's are 0x34 (`0x4555d1`).
-- Opening a window (`0x40f001`) does nothing to the sounds, so loops go on. The port does the same.
+- Opening a window (`0x40f001`) does nothing to the sounds, so loops go on. The port pauses them, music
+  included, while a window is open during a game: a deliberate difference.
 - Volume and pan are in 1/100 dB. A 40 ms timer runs the fades (`0x45c70b`).
 - Sounds with flag 2 (music, jingles) start two timer steps later in the original.
   The port starts them at once.
