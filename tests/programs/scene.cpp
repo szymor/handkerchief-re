@@ -158,13 +158,13 @@ int main(int c, char** v)
             int u = -1, w = -1;
             sscanf(getenv("HURT"), "%d %d", &u, &w);
             if (int(t) == u || int(t) == w) {
-                int i = 0;
-                for (auto& e : p.here_->enemies) {
+                for (auto at = p.here_->enemies.begin(); at != p.here_->enemies.end(); ++at) {
+                    auto& e = *at;
+                    const int i = p.here_->slot(at);  // the original's list has empty places
                     auto d = e.actor.def().va;
                     if (i % 4 == 0) e.actor.health = 0;
                     if (i % 4 == 1 && !e.followers.empty()) e.followers.front().actor.health = 0;
                     if (i % 4 == 2) e.actor.hit |= d >= 0x483280 && d <= 0x483a40 ? 0x200 : 0x100;
-                    ++i;
                 }
             }
         }

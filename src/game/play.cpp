@@ -1160,11 +1160,22 @@ void Play::update_waiting()  // the end of 0x42dbc1
     for (auto at = here_->waiting.begin(); at != here_->waiting.end();) {
         const auto s = at++;
         Actor& a = s->actor;
+        if (a.status & 2) {  // it exploded in the last tick; the original skips the next one in this tick (0x412aa3)
+            here_->waiting.erase(s);
+            if (at != here_->waiting.end()) ++at;
+            continue;
+        }
         tend_runner(a);
         a.begin_tick();
         a.leave_trail(a.move(here_->scene.rock(), [](uint8_t, uint32_t) { return 0u; }));
         after_move(a);
         a.status &= ~0x200u;
+        if (!a.health && is_runner(a.def().va)) {
+            die(a);
+            a.turn_coat();
+            a.status |= 2;
+            continue;
+        }
         a.end_tick();
         a.status |= 0xc000;
         if ((a.def().traits & 0x100000) || --s->ticks) continue;  // some wait for ever
@@ -1334,8 +1345,11 @@ void Play::tend_runner(Actor& a)
         a.set_definition(kRunner);
         if (!(a.floor & 0x40)) a.status &= ~0x2000u;  // solid things stop it, once it is out of them
     }
-    if (a.status & 0x80) return;
     Soldiers::iterator leader, who;
+    if (a.status & 0x80) {  // a turned one that waits belongs to nobody and explodes at both sides, before anybody can pick it up
+        if ((a.status & 0x201) && (first_enemy(a.body.rect(), leader, who) || first_at(squad(), a.body.rect()))) a.health = 0;
+        return;
+    }
     if (enemy ? first_at(squad(), a.body.rect()) : a.status & 1 ? first_enemy(a.body.rect(), leader, who) : nullptr) a.health = 0;
 }
 
@@ -1932,7 +1946,8 @@ void Play::die(Actor& who)  // 0x42df5e, 0x43951a
 {
     const bool ghost = who.def().va == kGhost;
     quiet(who);
-    count(who.status & 0x200 ? Progress::Kills : Progress::Losses);
+    const bool enemy = who.status & 0x200, waiting = who.status & 0x80;
+    count(enemy || waiting ? Progress::Kills : Progress::Losses);
     if (who.def().wreck_flash && (who.result & 0xc000000)) {  // it was shot
         const Rect r = who.body.rect();
         flash(who.def().wreck_flash, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
@@ -1948,7 +1963,7 @@ void Play::die(Actor& who)  // 0x42df5e, 0x43951a
     if (&who != &player_) voice = voice_of(who, 0);
     if (voice < 0) voice = 0x49 + (machine_.random() & 1);
     sound_at(voice, who.body.x, who.body.y, 0, pitch);
-    if (is_runner(who.def().va)) blow_up(who, 4, who.status & 0x200 ? 0 : 1, who.status & 0x200 ? kRunnerBlast : who.status & 1 ? kSentBlast : 0);  // 0x437149
+    if (is_runner(who.def().va)) blow_up(who, 4, waiting ? -1 : enemy ? 0 : 1, enemy ? kRunnerBlast : who.status & 1 ? kSentBlast : 0);  // 0x437149
 }
 
 // 0x41b85c: the end of a long sound.
@@ -2861,7 +2876,7 @@ void Play::draw(Canvas& canvas)
     for (const auto& side : here_->bodies)
         for (const Actor& a : side) person(a);
     for (const Soldier& s : here_->waiting) {
-        sprite(kWaitingMark, 0, s.actor.body.x, s.actor.body.rect().top);
+        if (s.actor.health) sprite(kWaitingMark, 0, s.actor.body.x, s.actor.body.rect().top);
         person(s.actor);
     }
     for (const Item& i : items_) sprite(i.frame, 0, i.ball.body.x, i.ball.body.y);

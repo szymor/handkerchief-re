@@ -792,6 +792,16 @@ rain's look comes from the code; it was not compared with a captured picture.
 ### Small soldiers (`CChibi`)
 - A colour for each world (`0x47ea30`, `0x489978`), no weapon. They explode when they touch the
   other side (`0x436fde`).
+- They are wind-up animals: goldfish, armadillo, chameleon and hummingbird. On the player's side
+  they are all caterpillars (`0x47e460`), and stay so if they turn into enemies again.
+- One hit by a turncoat bomb joins at once if there is room (`0x425261`). Otherwise it waits like
+  other turned ones, but nobody can pick it up: as it follows nobody it has status bit 1, and then
+  `0x436fde` looks for contact with both sides (the list of those who wait has side -1). It explodes,
+  its pieces hit everybody, and it counts as a kill. In the next tick it leaves the list, and
+  the one after it misses that tick.
+  **Check:** three recordings with a goldfish turned by the recorder: left alone, touched, walked into.
+  Player, enemies, items and random numbers agree in every tick. In one, an enemy's shot far
+  away lasts seven ticks in the port and is missing in the original, at (2188, 873) of `a1`.
 - When the first follower is one, shooting sends it off instead (message 9): it runs ahead for
   up to 150 ticks (`0x443a14`), cannot be hurt, and explodes on contact.
 - Pieces of whoever explodes are shots of its side and hurt the other one (`0x425456`). Those of
