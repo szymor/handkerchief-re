@@ -129,7 +129,7 @@ x1 scene START=180 LEVEL=a1_a AT="20 1220 910" SAFE=1 => 399 ticks; (balloons co
 x2 scene START=180 LEVEL=G1_A AT="20 1160 780" SAFE=1 => 399 ticks; app 203 camera 1
 x3 scene START=180 LEVEL=D1_A AT="20 656 1500" SAFE=1 => 399 ticks; camera 1
 x4 scene START=180 LEVEL=E1_A AT="20 236 890" SAFE=1 => 399 ticks; camera 1
-ca0 scene START=180 LEVEL=a1 AT="20 6000 700" HURT="60 3000" SAFE=1 TICKS=330 => 329 ticks; (followers compared) 841 (items compared) 2000 app 268 camera 1 shots 7
+ca0 scene START=180 LEVEL=a1 AT="20 6000 700" HURT="60 3000" SAFE=1 TICKS=330 => 329 ticks; (followers compared) 841 (items compared) 2000 app 268 camera 1
 ca1 scene START=180 LEVEL=a1 AT="72 5584 825" HURT="60 3000" SAFE=1 TICKS=230 => 229 ticks; (followers compared) 641 (items compared) 1679 camera 157
 ca2 scene START=180 LEVEL=a1 AT="72 5500 870" HURT="60 3000" SAFE=1 TICKS=240 => 239 ticks; (followers compared) 661 (items compared) 1779 camera 1
 me scene START=180 LEVEL=D0_E AT="20 1400 500" SAFE=1 => 299 ticks; camera 1

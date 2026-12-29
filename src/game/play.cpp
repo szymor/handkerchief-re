@@ -1152,6 +1152,7 @@ Play::Soldiers::iterator Play::turn(Soldiers::iterator leader, Soldiers::iterato
     who->ticks = kWait;
     here_->waiting.splice(here_->waiting.begin(), *from, who);
     if (from == &row) muster(*leader);
+    muster(*who);  // on its own now, without the bombs of its first follower (0x41e67f)
     return who;
 }
 

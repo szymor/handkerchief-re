@@ -488,6 +488,8 @@ never run out. Bombers keep 180 pixels away, lasers and bazookas 100, the others
 - A follower that changes sides leaves the squad (`0x42e0ab`). If the leader does, the
   first follower takes over the rest and the orders. A strong leader stays and gives up
   its last follower instead.
+- A leader without bombs throws those of its first follower, which it asks every time (`0x41e67f`).
+  One that changed sides is alone, so it has none, also when it is an enemy again.
 - Marker flags: bit 1 the leader and bit 3 the followers wait for the player from the
   start; bit 2 the vehicle does.
 
@@ -800,8 +802,7 @@ rain's look comes from the code; it was not compared with a captured picture.
   its pieces hit everybody, and it counts as a kill. In the next tick it leaves the list, and
   the one after it misses that tick.
   **Check:** three recordings with a goldfish turned by the recorder: left alone, touched, walked into.
-  Player, enemies, items and random numbers agree in every tick. In one, an enemy's shot far
-  away lasts seven ticks in the port and is missing in the original, at (2188, 873) of `a1`.
+  Player, enemies, shots, items and random numbers agree in every tick.
 - When the first follower is one, shooting sends it off instead (message 9): it runs ahead for
   up to 150 ticks (`0x443a14`), cannot be hurt, and explodes on contact.
 - Pieces of whoever explodes are shots of its side and hurt the other one (`0x425456`). Those of
