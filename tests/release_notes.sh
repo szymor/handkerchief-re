@@ -1,7 +1,7 @@
 #!/bin/sh
 # release_notes.sh PACKAGE: what a release says, with the changes since the last one.
 set -eu
-last=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
+last=$(git describe --tags --abbrev=0 2> /dev/null || true)
 cat <<EOF
 Built automatically from the newest state of \`master\`.
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(handkerchief VERSION 0.9.0 DESCRIPTION "Native version of the game Handkerchief" LANGUAGES CXX)
+project(handkerchief DESCRIPTION "Native version of the game Handkerchief" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 add_compile_options(-Wall -Wextra -Wconversion)
 
-set(HDK_BUILD "" CACHE STRING "Number of an automatic build, added to the version of the package")
 option(HDK_TESTS "Build the test programs, which need the original game's files to run" OFF)
 option(HDK_SANITIZE "Check memory use and undefined behaviour while running" OFF)
 if(HDK_SANITIZE)
@@ -53,9 +52,14 @@ install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
 set(CPACK_GENERATOR TGZ)
 set(CPACK_PACKAGE_NAME handkerchief)
 set(CPACK_STRIP_FILES ON)
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
-if(HDK_BUILD)
-  string(APPEND CPACK_PACKAGE_VERSION .${HDK_BUILD})
+# The version is the date and the hash of the commit, such as 2026.12.29-40f79fe.
+execute_process(COMMAND git log -1 --abbrev=7 --date=format:%Y.%m.%d --format=%cd-%h WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE CPACK_PACKAGE_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT CPACK_PACKAGE_VERSION)
+  set(CPACK_PACKAGE_VERSION unknown)
+endif()
+if(EXISTS ${CMAKE_SOURCE_DIR}/.git/logs/HEAD)  # a new commit: look again
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/.git/logs/HEAD)
 endif()
 set(CPACK_PACKAGE_FILE_NAME handkerchief-${CPACK_PACKAGE_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR})
 include(CPack)

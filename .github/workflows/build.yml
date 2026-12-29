@@ -1,4 +1,5 @@
-# Builds and checks every push and pull request. A push to master that passes becomes a release.
+# Builds and checks every push and pull request. A push to master that passes becomes the release,
+# and the one before it is deleted.
 # The original game's files are not here, so the tests that need them only run locally: tests/run.py.
 name: Build
 
@@ -33,7 +34,7 @@ jobs:
 
       - name: Build the game and the test programs
         run: |
-          cmake -S . -B build -G Ninja -DHDK_TESTS=ON -DHDK_BUILD=${{ github.run_number }}
+          cmake -S . -B build -G Ninja -DHDK_TESTS=ON
           cmake --build build
 
       - name: Pack
@@ -53,6 +54,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: release  # one at a time
     permissions:
       contents: write  # to make the tag and the release
     env:
@@ -69,8 +71,15 @@ jobs:
 
       - name: Publish
         run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "master has moved on; its newest commit makes the release"
+            exit 0
+          fi
           package=$(basename dist/handkerchief-*.tar.gz)
-          version=$(echo "$package" | sed -E 's/^handkerchief-([0-9.]+)-.*/\1/')
+          version=$(echo "$package" | sed -E 's/^handkerchief-(.+)-Linux-.*/\1/')
           tests/release_notes.sh "$package" > notes.md
           (cd dist && sha256sum "$package" > "$package.sha256")
-          gh release create "v$version" dist/* --target "$GITHUB_SHA" --title "Handkerchief $version" --notes-file notes.md --latest
+          gh release create "$version" dist/* --target "$GITHUB_SHA" --title "Handkerchief $version" --notes-file notes.md --latest
+          # Only now, and only those named like this one: releases made by hand stay.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | tests/old_releases.sh "$version" |
+            while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
